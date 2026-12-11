@@ -77,6 +77,8 @@ export type TextTransformAction =
 
 export type CardStatus = "ready" | "needs_edit";
 
+export type VisualKind = "post" | "telegram" | "stories";
+
 export type QueueTaskType =
   | "text_generation"
   | "image_processing"
@@ -211,6 +213,34 @@ export interface CardDesign {
   layers: TextLayer[];
 }
 
+export type PlaqueCornerId = "tl" | "tr" | "br" | "bl";
+
+export type PlaqueTrimMode = "off" | "erase" | "restore";
+
+export interface PlaqueCorner {
+  x: number;
+  y: number;
+}
+
+export interface CardPlaque {
+  id: string;
+  label: string;
+  color: string;
+  imageUrl?: string;
+  fileName?: string;
+  corners: Record<PlaqueCornerId, PlaqueCorner>;
+  selectedCorner: PlaqueCornerId;
+  eraserSize: number;
+  hardness: number;
+  strength: number;
+  brightness: number;
+  tint: number;
+  lighting: number;
+  blur: number;
+  opacity: number;
+  trimMode: PlaqueTrimMode;
+}
+
 export interface Card {
   id: string;
   imageUrl?: string;
@@ -222,6 +252,11 @@ export interface Card {
   design?: CardDesign;
   designDirty?: boolean;
   hasPlate?: boolean;
+  visualKind?: VisualKind;
+  plaques?: CardPlaque[];
+  photoZoom?: number;
+  photoOffsetX?: number;
+  photoOffsetY?: number;
 }
 
 export type SourceLinkKind = "page" | "telegram" | "vk";

@@ -1,8 +1,9 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { SignOut, User } from "@phosphor-icons/react";
+import { SidebarSimple, SignOut, User } from "@phosphor-icons/react";
 import { useAuthStore } from "@/stores/auth-store";
 import { useQueueStore } from "@/stores/queue-store";
 import { useWorkflowStore } from "@/stores/workflow-store";
@@ -17,6 +18,8 @@ import { getStuckTaskRows } from "@/lib/stuck-tracker";
 import { navIconMap } from "@/lib/nav-icons";
 import { NotificationsPanel } from "./notifications-panel";
 import styles from "./sidebar.module.css";
+
+const SIDEBAR_COLLAPSED_KEY = "smm-sidebar-collapsed";
 
 function getInitials(name: string): string {
   return name
@@ -62,16 +65,58 @@ export function Sidebar({ open = false, onNavigate }: SidebarProps) {
     ? workflowCount + aiQueueCount
     : workflowCount;
 
+  const [collapsed, setCollapsed] = useState(false);
+
+  useEffect(() => {
+    try {
+      setCollapsed(window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "1");
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  const toggleCollapsed = () => {
+    setCollapsed((current) => {
+      const next = !current;
+      try {
+        window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, next ? "1" : "0");
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  };
+
   const handleLogout = () => {
     logout();
     router.push("/login");
   };
 
   return (
-    <aside className={`${styles.sidebar} ${open ? styles.sidebarOpen : ""}`}>
-      <div className={styles.logo}>
-        <div className={styles.logoText}>SMM Content</div>
-        <div className={styles.logoSub}>UX-прототип</div>
+    <aside
+      className={`${styles.sidebar} ${open ? styles.sidebarOpen : ""} ${
+        collapsed ? styles.sidebarCollapsed : ""
+      }`}
+    >
+      <div className={styles.logoRow}>
+        <div className={styles.logo}>
+          <div className={styles.logoText}>SMM Content</div>
+          <div className={styles.logoSub}>UX-прототип</div>
+        </div>
+        <button
+          type="button"
+          className={styles.collapseBtn}
+          aria-expanded={!collapsed}
+          aria-label={collapsed ? "Раскрыть меню" : "Скрыть меню"}
+          title={collapsed ? "Раскрыть меню" : "Скрыть меню"}
+          onClick={toggleCollapsed}
+        >
+          <SidebarSimple
+            size={18}
+            weight={collapsed ? "regular" : "duotone"}
+            aria-hidden
+          />
+        </button>
       </div>
 
       <nav className={styles.nav}>
@@ -88,6 +133,7 @@ export function Sidebar({ open = false, onNavigate }: SidebarProps) {
               key={item.href}
               href={item.href}
               className={`${styles.navItem} ${isActive ? styles.active : ""}`}
+              title={item.label}
               onClick={onNavigate}
             >
               <Icon
@@ -124,7 +170,7 @@ export function Sidebar({ open = false, onNavigate }: SidebarProps) {
           </div>
           <button className={styles.logoutBtn} onClick={handleLogout}>
             <SignOut size={16} weight="bold" />
-            Выйти
+            <span className={styles.logoutLabel}>Выйти</span>
           </button>
         </div>
       )}

@@ -41,6 +41,16 @@
   background: var(--btn-muted-hover);
 }
 
+.white {
+  background: var(--bg-white);
+  color: var(--text);
+  box-shadow: none;
+}
+
+.white:hover:not(:disabled) {
+  background: var(--bg-muted);
+}
+
 .ghost {
   background: transparent;
   color: var(--text-muted);

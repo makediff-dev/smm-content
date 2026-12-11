@@ -11,9 +11,14 @@ import {
   type ReactNode,
 } from "react";
 import {
-  CaretDown,
+  ArrowClockwise,
+  ArrowCounterClockwise,
+  BoundingBox,
   DotsThree,
+  Hand,
   LinkSimple,
+  Minus,
+  Plus,
   Sparkle,
   TextAlignCenter,
   TextAlignLeft,
@@ -28,7 +33,9 @@ import { DesignCropModal } from "@/components/wizard/design-crop-modal";
 import { useWizardStepDisabled } from "@/components/wizard/wizard-step-context";
 import {
   createCardDesign,
+  createDefaultPlaque,
   createTextLayer,
+  PLAQUE_CORNERS,
   DEFAULT_PHOTO_GRADIENT,
   DEFAULT_TEXT_SHADOW,
   DESIGN_FONTS,
@@ -52,16 +59,20 @@ import {
 } from "@/lib/workspace-generation";
 import { useProjectsStore } from "@/stores/projects-store";
 import { useWizardStore } from "@/stores/content-wizard-store";
-import type {
-  Card,
-  CardDesign,
-  GradientPlacement,
-  PhotoGradient,
-  TextAlign,
-  TextLayer,
-  TextShadow,
-  TextShadowBlend,
-  TextShadowContour,
+import {
+  MAX_CARDS_COUNT,
+  type Card,
+  type CardDesign,
+  type CardPlaque,
+  type PlaqueCornerId,
+  type VisualKind,
+  type GradientPlacement,
+  type PhotoGradient,
+  type TextAlign,
+  type TextLayer,
+  type TextShadow,
+  type TextShadowBlend,
+  type TextShadowContour,
 } from "@/types";
 import styles from "./design-step.module.css";
 import wizardStyles from "./wizard.module.css";
@@ -82,6 +93,40 @@ const CROP_FORMATS = [
 
 type CropFormatOption = (typeof CROP_FORMATS)[number];
 
+const VISUAL_KINDS: {
+  id: VisualKind;
+  label: string;
+  width: number;
+  height: number;
+}[] = [
+  { id: "post", label: "Посты", width: 1080, height: 1080 },
+  { id: "telegram", label: "ТГ", width: 1000, height: 700 },
+  { id: "stories", label: "Сторис", width: 1080, height: 1920 },
+];
+
+function visualKindOf(card: Card): VisualKind {
+  if (card.visualKind) return card.visualKind;
+  const width = card.design?.width ?? 0;
+  const height = card.design?.height ?? 0;
+  if (height > 0 && width > 0) {
+    if (height / width >= 1.5) return "stories";
+    if (width / height >= 1.25) return "telegram";
+  }
+  return "post";
+}
+
+function cropForVisualKind(kind: VisualKind): CropFormatOption {
+  const spec = VISUAL_KINDS.find((item) => item.id === kind) ?? VISUAL_KINDS[0];
+  return (
+    CROP_FORMATS.find(
+      (item) =>
+        "width" in item &&
+        item.width === spec.width &&
+        item.height === spec.height
+    ) ?? CROP_FORMATS[0]
+  );
+}
+
 function formatSize(option: CropFormatOption) {
   return "width" in option ? { width: option.width, height: option.height } : null;
 }
@@ -101,6 +146,30 @@ function cardFrameSize(
     return { width: card.design.width, height: card.design.height };
   }
   return fallback;
+}
+
+const PHOTO_ZOOM_MIN = 0.25;
+const PHOTO_ZOOM_MAX = 4;
+
+function clampPhotoOffset(zoom: number, x: number, y: number) {
+  const slack = Math.abs(zoom - 1);
+  const max = 50 * Math.max(slack, 0.4);
+  return {
+    photoOffsetX: Math.min(max, Math.max(-max, x)),
+    photoOffsetY: Math.min(max, Math.max(-max, y)),
+  };
+}
+
+function cardHistorySnapshot(card: Card) {
+  return JSON.stringify({
+    imageUrl: card.imageUrl ?? "",
+    photoZoom: card.photoZoom ?? 1,
+    photoOffsetX: card.photoOffsetX ?? 0,
+    photoOffsetY: card.photoOffsetY ?? 0,
+    plaques: card.plaques ?? [],
+    design: card.design ?? null,
+    hasPlate: Boolean(card.hasPlate),
+  });
 }
 
 function matchesFormat(
@@ -191,7 +260,14 @@ type Toggle = "bold" | "italic" | "underline";
 
 type Patches = Record<string, Partial<Card>>;
 
-type FoldKey = "format" | "layers" | "shadow" | "gradient" | "presets";
+type FoldKey = "format" | "layers" | "plaque" | "gradient";
+
+const EDITOR_TABS: { key: FoldKey; label: string }[] = [
+  { key: "format", label: "Формат" },
+  { key: "layers", label: "Текст" },
+  { key: "plaque", label: "Плашка" },
+  { key: "gradient", label: "Подложка" },
+];
 
 const PRESET_FRAME = { width: 1080, height: 1080 };
 
@@ -323,39 +399,50 @@ const STYLE_PRESETS = [
   ),
 ];
 
-function EditorFold({
+function EditorPane({
   title,
-  open,
-  onToggle,
   extra,
   children,
 }: {
   title: string;
-  open: boolean;
-  onToggle: () => void;
   extra?: ReactNode;
   children: ReactNode;
 }) {
   return (
-    <section className={styles.fold}>
-      <div className={styles.foldHead}>
-        <button
-          type="button"
-          className={styles.foldToggle}
-          aria-expanded={open}
-          onClick={onToggle}
-        >
-          <CaretDown
-            size={16}
-            className={open ? styles.foldCaretOpen : styles.foldCaret}
-            aria-hidden
-          />
-          {title}
-        </button>
+    <section className={styles.tabPanel} aria-label={title}>
+      <div className={styles.tabPanelHead}>
+        <h3 className={styles.tabPanelTitle}>{title}</h3>
         {extra}
       </div>
-      {open ? <div className={styles.foldBody}>{children}</div> : null}
+      {children}
     </section>
+  );
+}
+
+function EditorTabList({ children }: { children: ReactNode }) {
+  const scroller = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const onWheel = (event: WheelEvent) => {
+      if (el.scrollWidth <= el.clientWidth) return;
+      el.scrollLeft += event.deltaY + event.deltaX;
+      event.preventDefault();
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
+
+  return (
+    <div
+      ref={scroller}
+      className={styles.editorTabs}
+      role="tablist"
+      aria-label="Разделы оформления"
+    >
+      {children}
+    </div>
   );
 }
 
@@ -557,7 +644,7 @@ function Range({
   const inputValue = Number((value * scale).toFixed(decimalPlaces(inputStep)));
 
   return (
-    <label className={`${styles.field} ${className ?? ""}`.trim()}>
+    <label className={`${styles.field} ${styles.rangeField} ${className ?? ""}`.trim()}>
       <span className={styles.label}>{label}</span>
       <span className={styles.rangeRow}>
         {slider ? (
@@ -616,19 +703,18 @@ export function DesignStep() {
   const [frameFormat, setFrameFormat] = useState<CropFormatOption>(
     isSlideshow ? STORIES_CROP_FORMAT : CROP_FORMATS[0]
   );
-  const [perCardFormat, setPerCardFormat] = useState(false);
+  const [perCardFormat, setPerCardFormat] = useState(true);
   const [originals, setOriginals] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
-  const [folds, setFolds] = useState<Record<FoldKey, boolean>>({
-    format: false,
-    layers: true,
-    shadow: false,
-    gradient: false,
-    presets: false,
-  });
-  const toggleFold = (key: FoldKey) => {
-    setFolds((current) => ({ ...current, [key]: !current[key] }));
-  };
+  const [editorTab, setEditorTab] = useState<FoldKey>(
+    isMeme ? "layers" : "format"
+  );
+  const [visualKind, setVisualKind] = useState<VisualKind>(
+    isSlideshow ? "stories" : "post"
+  );
+  const visibleTabs = isMeme
+    ? EDITOR_TABS.filter((tab) => tab.key !== "format")
+    : EDITOR_TABS;
   const [stageSize, setStageSize] = useState({ width: 1080, height: 1080 });
   const [displayWidth, setDisplayWidth] = useState(0);
   const [activePreset, setActivePreset] = useState<string | null>(null);
@@ -642,6 +728,8 @@ export function DesignStep() {
   } | null>(null);
   const canvasHostRef = useRef<HTMLDivElement>(null);
   const photoFileRef = useRef<HTMLInputElement>(null);
+  const plaqueFileRef = useRef<HTMLInputElement>(null);
+  const plaqueFileMode = useRef<"add" | "replace">("add");
   const photoFileCardId = useRef<string | null>(null);
   const drag = useRef<{ index: number; offsetX: number; offsetY: number } | null>(
     null
@@ -650,6 +738,24 @@ export function DesignStep() {
   const [replaceLinkCardId, setReplaceLinkCardId] = useState<string | null>(null);
   const [replaceLink, setReplaceLink] = useState("");
   const [photoBusyId, setPhotoBusyId] = useState<string | null>(null);
+  const [selectedPlaqueId, setSelectedPlaqueId] = useState<string | null>(null);
+  const plaqueDrag = useRef<PlaqueCornerId | null>(null);
+  const skipCardHistory = useRef(false);
+  const cardHistoryPast = useRef<Record<string, string[]>>({});
+  const cardHistoryFuture = useRef<Record<string, string[]>>({});
+  const cardHistoryLast = useRef<Record<string, string>>({});
+  const cardHistoryBurst = useRef<string | null>(null);
+  const cardHistoryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [historyTick, setHistoryTick] = useState(0);
+  const [photoMoveOn, setPhotoMoveOn] = useState(false);
+  const [showSafeFields, setShowSafeFields] = useState(false);
+  const photoPan = useRef<{
+    pointerId: number;
+    x: number;
+    y: number;
+    ox: number;
+    oy: number;
+  } | null>(null);
 
   useEffect(() => {
     ensureGoogleFonts();
@@ -713,6 +819,36 @@ export function DesignStep() {
     [contentId, setField, updateContentUnit]
   );
 
+  const applyVisualKind = (kind: VisualKind) => {
+    setVisualKind(kind);
+    setFrameFormat(cropForVisualKind(kind));
+    setPerCardFormat(true);
+  };
+
+  const addVisual = () => {
+    if (disabled || cards.length >= MAX_CARDS_COUNT) return;
+    const spec =
+      VISUAL_KINDS.find((item) => item.id === visualKind) ?? VISUAL_KINDS[0];
+    const id = `card-visual-${Date.now()}`;
+    const card: Card = {
+      id,
+      shortText: "",
+      copyright: project?.defaultCopyright ?? "",
+      status: "needs_edit",
+      visualKind,
+      design: createCardDesign("", {
+        width: spec.width,
+        height: spec.height,
+      }),
+    };
+    replaceCards([...cards, card]);
+    setSelectedId(id);
+    setActiveIndex(0);
+    applyVisualKind(visualKind);
+    photoFileCardId.current = id;
+    photoFileRef.current?.click();
+  };
+
   const withPhoto = cards.filter((card) => card.imageUrl);
   const pagePhotos = pagePhotosFromSource({
     sourceType,
@@ -723,6 +859,177 @@ export function DesignStep() {
   });
   const selected =
     cards.find((card) => card.id === selectedId) ?? cards[0];
+  const hasPhoto = Boolean(selected?.imageUrl);
+  const plaques = selected?.plaques ?? [];
+  const activePlaque =
+    plaques.find((item) => item.id === selectedPlaqueId) ?? plaques[0];
+
+  const patchPlaques = (next: CardPlaque[]) => {
+    if (!selected) return;
+    patchCards({
+      [selected.id]: {
+        plaques: next,
+        hasPlate: next.length > 0,
+        designDirty: true,
+      },
+    });
+  };
+
+  const patchActivePlaque = (patch: Partial<CardPlaque>) => {
+    if (!activePlaque || !selected) return;
+    patchPlaques(
+      plaques.map((item) =>
+        item.id === activePlaque.id ? { ...item, ...patch } : item
+      )
+    );
+  };
+
+  const addPlaque = (source?: { imageUrl?: string; fileName?: string }) => {
+    if (!selected || disabled) return;
+    const next = createDefaultPlaque(plaques.length + 1, source);
+    patchPlaques([...plaques, next]);
+    setSelectedPlaqueId(next.id);
+  };
+
+  const openPlaqueFile = (mode: "add" | "replace" = "add") => {
+    if (!selected || disabled) return;
+    plaqueFileMode.current = mode;
+    plaqueFileRef.current?.click();
+  };
+
+  const handlePlaqueFile = (list: FileList | null) => {
+    const file = list?.[0];
+    const mode = plaqueFileMode.current;
+    plaqueFileMode.current = "add";
+    if (plaqueFileRef.current) plaqueFileRef.current.value = "";
+    if (!file || !selected || disabled) return;
+    const replaceId = mode === "replace" ? activePlaque?.id : null;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== "string") return;
+      const imageUrl = reader.result;
+      const label = file.name.replace(/\.[^.]+$/, "");
+      if (replaceId) {
+        const current = useWizardStore.getState().cards.find((card) => card.id === selected.id);
+        const list = current?.plaques ?? plaques;
+        patchPlaques(
+          list.map((item) =>
+            item.id === replaceId
+              ? { ...item, imageUrl, fileName: file.name, label: label || item.label }
+              : item
+          )
+        );
+        return;
+      }
+      addPlaque({ imageUrl, fileName: file.name });
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const removePlaque = (id: string) => {
+    const next = plaques.filter((item) => item.id !== id);
+    patchPlaques(next);
+    setSelectedPlaqueId(next[0]?.id ?? null);
+  };
+
+  const matchPlaqueLight = () => {
+    patchActivePlaque({ brightness: 100, tint: 0, lighting: 65 });
+  };
+
+  const applyCardHistory = (cardId: string, raw: string) => {
+    let parsed: {
+      imageUrl?: string;
+      photoZoom?: number;
+      photoOffsetX?: number;
+      photoOffsetY?: number;
+      plaques?: CardPlaque[];
+      design?: CardDesign | null;
+      hasPlate?: boolean;
+    };
+    try {
+      parsed = JSON.parse(raw) as typeof parsed;
+    } catch {
+      return;
+    }
+    skipCardHistory.current = true;
+    patchCards({
+      [cardId]: {
+        imageUrl: parsed.imageUrl || undefined,
+        photoZoom: parsed.photoZoom ?? 1,
+        photoOffsetX: parsed.photoOffsetX ?? 0,
+        photoOffsetY: parsed.photoOffsetY ?? 0,
+        plaques: parsed.plaques ?? [],
+        design: parsed.design ?? undefined,
+        hasPlate: parsed.hasPlate,
+        designDirty: true,
+      },
+    });
+    cardHistoryLast.current[cardId] = raw;
+    setHistoryTick((tick) => tick + 1);
+  };
+
+  const undoCardHistory = () => {
+    if (!selected) return;
+    const id = selected.id;
+    const past = cardHistoryPast.current[id] ?? [];
+    if (!past.length) return;
+    const current = cardHistorySnapshot(selected);
+    const prev = past[past.length - 1];
+    cardHistoryPast.current[id] = past.slice(0, -1);
+    cardHistoryFuture.current[id] = [
+      current,
+      ...(cardHistoryFuture.current[id] ?? []),
+    ].slice(0, 40);
+    applyCardHistory(id, prev);
+  };
+
+  const redoCardHistory = () => {
+    if (!selected) return;
+    const id = selected.id;
+    const future = cardHistoryFuture.current[id] ?? [];
+    if (!future.length) return;
+    const current = cardHistorySnapshot(selected);
+    const next = future[0];
+    cardHistoryFuture.current[id] = future.slice(1);
+    cardHistoryPast.current[id] = [
+      ...(cardHistoryPast.current[id] ?? []),
+      current,
+    ].slice(-40);
+    applyCardHistory(id, next);
+  };
+
+  const bumpPhotoZoom = (direction: 1 | -1) => {
+    if (!selected || disabled || isMeme) return;
+    applyPhotoView(
+      selected.id,
+      (selected.photoZoom ?? 1) + direction * 0.1,
+      selected.photoOffsetX ?? 0,
+      selected.photoOffsetY ?? 0
+    );
+  };
+
+  const applyPhotoView = (
+    cardId: string,
+    zoom: number,
+    offsetX: number,
+    offsetY: number
+  ) => {
+    const nextZoom = Math.min(PHOTO_ZOOM_MAX, Math.max(PHOTO_ZOOM_MIN, zoom));
+    const offset = clampPhotoOffset(nextZoom, offsetX, offsetY);
+    const latest = useWizardStore.getState().cards;
+    const next = latest.map((card) =>
+      card.id === cardId
+        ? {
+            ...card,
+            photoZoom: nextZoom,
+            ...offset,
+            designDirty: true,
+          }
+        : card
+    );
+    setField("cards", next);
+    if (contentId) updateContentUnit(contentId, { cards: next });
+  };
 
   useEffect(() => {
     const host = canvasHostRef.current;
@@ -738,11 +1045,91 @@ export function DesignStep() {
   }, [selected?.id, frameFormat]);
 
   useEffect(() => {
+    const host = canvasHostRef.current;
+    const cardId = selected?.id;
+    if (!host || disabled || isMeme || !cardId) return;
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const card = useWizardStore.getState().cards.find((item) => item.id === cardId);
+      if (!card) return;
+      const current = card.photoZoom ?? 1;
+      const factor = Math.exp(-event.deltaY * 0.0015);
+      const nextZoom = Math.min(
+        PHOTO_ZOOM_MAX,
+        Math.max(PHOTO_ZOOM_MIN, current * factor)
+      );
+      if (Math.abs(nextZoom - current) < 0.001) return;
+      const bounds = host.getBoundingClientRect();
+      const mx = bounds.width ? (event.clientX - bounds.left) / bounds.width : 0.5;
+      const my = bounds.height
+        ? (event.clientY - bounds.top) / bounds.height
+        : 0.5;
+      const k = nextZoom / current;
+      const ox = card.photoOffsetX ?? 0;
+      const oy = card.photoOffsetY ?? 0;
+      applyPhotoView(
+        cardId,
+        nextZoom,
+        nextZoom === 1 ? 0 : ox * k + (mx - 0.5) * 100 * (1 - k),
+        nextZoom === 1 ? 0 : oy * k + (my - 0.5) * 100 * (1 - k)
+      );
+    };
+    host.addEventListener("wheel", onWheel, { passive: false });
+    return () => host.removeEventListener("wheel", onWheel);
+  }, [disabled, isMeme, selected?.id, contentId, setField, updateContentUnit]);
+
+  useEffect(() => {
     if (selected && selected.id !== selectedId) {
       setSelectedId(selected.id);
       setActiveIndex(0);
     }
   }, [selected, selectedId]);
+
+  useEffect(() => {
+    if (!selected) return;
+    const id = selected.id;
+    const snap = cardHistorySnapshot(selected);
+    if (skipCardHistory.current) {
+      skipCardHistory.current = false;
+      cardHistoryLast.current[id] = snap;
+      cardHistoryBurst.current = null;
+      return;
+    }
+    if (cardHistoryLast.current[id] === undefined) {
+      cardHistoryLast.current[id] = snap;
+      return;
+    }
+    if (snap === cardHistoryLast.current[id]) return;
+    if (!cardHistoryBurst.current) {
+      cardHistoryBurst.current = cardHistoryLast.current[id];
+    }
+    if (cardHistoryTimer.current) clearTimeout(cardHistoryTimer.current);
+    cardHistoryTimer.current = setTimeout(() => {
+      const baseline = cardHistoryBurst.current;
+      cardHistoryBurst.current = null;
+      const latest = useWizardStore.getState().cards.find((card) => card.id === id);
+      if (!latest || !baseline) return;
+      const nextSnap = cardHistorySnapshot(latest);
+      if (nextSnap === baseline) {
+        cardHistoryLast.current[id] = nextSnap;
+        return;
+      }
+      cardHistoryPast.current[id] = [
+        ...(cardHistoryPast.current[id] ?? []),
+        baseline,
+      ].slice(-40);
+      cardHistoryFuture.current[id] = [];
+      cardHistoryLast.current[id] = nextSnap;
+      setHistoryTick((tick) => tick + 1);
+    }, 280);
+  }, [selected]);
+
+  useEffect(
+    () => () => {
+      if (cardHistoryTimer.current) clearTimeout(cardHistoryTimer.current);
+    },
+    []
+  );
 
   const design = selected ? ensureCardDesign(selected, stageSize.width
     ? stageSize
@@ -913,14 +1300,6 @@ export function DesignStep() {
     patchCards(patches);
   };
 
-  const applyToAll = () => {
-    if (!design?.layers.length || !selected) return;
-    applySourceToCards(
-      design,
-      withPhoto.filter((card) => card.id !== selected.id)
-    );
-  };
-
   const applyPreset = (source: CardDesign, id: string) => {
     const targets = withPhoto.length ? withPhoto : cards;
     if (!targets.length) return;
@@ -974,7 +1353,15 @@ export function DesignStep() {
     replaceCards(
       list.map((card) =>
         card.id === targetId
-          ? { ...card, imageUrl, status: "ready", designDirty: true }
+          ? {
+              ...card,
+              imageUrl,
+              status: "ready",
+              designDirty: true,
+              photoZoom: 1,
+              photoOffsetX: 0,
+              photoOffsetY: 0,
+            }
           : card
       )
     );
@@ -1061,9 +1448,10 @@ export function DesignStep() {
     photoFileCardId.current = null;
     if (photoFileRef.current) photoFileRef.current.value = "";
     if (!file || !cardId) return;
+    const latest = useWizardStore.getState().cards;
     const base =
-      cards.length > 0
-        ? cards
+      latest.length > 0
+        ? latest
         : getMockCards(format, project?.defaultCopyright ?? "");
     const reader = new FileReader();
     reader.onload = () => {
@@ -1075,7 +1463,7 @@ export function DesignStep() {
   };
 
   const startDrag = (index: number, event: ReactPointerEvent<HTMLButtonElement>) => {
-    if (disabled) return;
+    if (disabled || editorTab !== "layers") return;
     const bounds = event.currentTarget.parentElement?.getBoundingClientRect();
     if (!bounds) return;
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -1090,8 +1478,27 @@ export function DesignStep() {
   };
 
   const moveDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const corner = plaqueDrag.current;
+    if (corner && activePlaque) {
+      const bounds = event.currentTarget.getBoundingClientRect();
+      const x = Math.min(
+        100,
+        Math.max(0, ((event.clientX - bounds.left) / bounds.width) * 100)
+      );
+      const y = Math.min(
+        100,
+        Math.max(0, ((event.clientY - bounds.top) / bounds.height) * 100)
+      );
+      patchActivePlaque({
+        corners: {
+          ...activePlaque.corners,
+          [corner]: { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 },
+        },
+      });
+      return;
+    }
     const current = drag.current;
-    if (!current || !design) return;
+    if (current && design) {
     const bounds = event.currentTarget.getBoundingClientRect();
     const left = Math.round((event.clientX - bounds.left - current.offsetX) / scale);
     const top = Math.round((event.clientY - bounds.top - current.offsetY) / scale);
@@ -1101,6 +1508,34 @@ export function DesignStep() {
         index === current.index ? { ...item, left, top } : item
       ),
     });
+    return;
+    }
+    const pan = photoPan.current;
+    if (!pan || !selected) return;
+    const view = event.currentTarget.getBoundingClientRect();
+    const dx = view.width ? ((event.clientX - pan.x) / view.width) * 100 : 0;
+    const dy = view.height ? ((event.clientY - pan.y) / view.height) * 100 : 0;
+    applyPhotoView(
+      selected.id,
+      selected.photoZoom ?? 1,
+      pan.ox + dx,
+      pan.oy + dy
+    );
+  };
+
+  const startPhotoPan = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (disabled || isMeme || !selected) return;
+    if ((event.target as HTMLElement).closest("button")) return;
+    const zoom = selected.photoZoom ?? 1;
+    if (!photoMoveOn && zoom <= 1) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    photoPan.current = {
+      pointerId: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      ox: selected.photoOffsetX ?? 0,
+      oy: selected.photoOffsetY ?? 0,
+    };
   };
 
   const keepFocus = (event: MouseEvent) => event.preventDefault();
@@ -1116,14 +1551,20 @@ export function DesignStep() {
       ? previewFrame.width / previewFrame.height
       : 1;
   const isVerticalPreview = isMeme || isSlideshow || frameAspect < 0.85;
+  const canUndoCard = Boolean(
+    historyTick >= 0 && selected && (cardHistoryPast.current[selected.id]?.length ?? 0)
+  );
+  const canRedoCard = Boolean(
+    historyTick >= 0 && selected && (cardHistoryFuture.current[selected.id]?.length ?? 0)
+  );
 
   return (
     <section className={wizardStyles.section} aria-label="Оформление">
       <h2 className={styles.heading}>Оформление текста</h2>
       <p className={styles.subtitle}>
         {isMeme
-          ? "Текст ставится на ролик. Перетащите подпись по кадру; выделенный слой правится слева."
-          : "Текст на фото ставится здесь, а не нейросетью. Перетащите подпись по кадру; выделенный слой правится слева."}
+          ? "Текст ставится на ролик. Перетащите подпись по кадру; выделенный слой правится справа."
+          : "Текст на фото ставится здесь, а не нейросетью. Перетащите подпись по кадру; выделенный слой правится справа."}
       </p>
 
       {!isMeme && withPhoto.length === 0 && (
@@ -1188,10 +1629,17 @@ export function DesignStep() {
             {(isMeme ? Boolean(selected && design) : Boolean(selected?.imageUrl && design)) ? (
               <div
                 ref={canvasHostRef}
-                className={styles.canvasHost}
+                className={`${styles.canvasHost} ${
+                  !isMeme && (photoMoveOn || (selected?.photoZoom ?? 1) > 1)
+                    ? styles.canvasPannable
+                    : styles.canvasZoomable
+                }`}
+                onPointerDown={startPhotoPan}
                 onPointerMove={moveDrag}
                 onPointerUp={() => {
                   drag.current = null;
+                  plaqueDrag.current = null;
+                  photoPan.current = null;
                 }}
               >
                 {isMeme ? (
@@ -1210,14 +1658,23 @@ export function DesignStep() {
                     </div>
                   )
                 ) : (
-                /* eslint-disable-next-line @next/next/no-img-element */
+                <>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  className={styles.photoFill}
+                  src={selected?.imageUrl}
+                  alt=""
+                  aria-hidden
+                />
+                {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   className={styles.photoImg}
                   src={selected?.imageUrl}
                   alt=""
-                  onClick={() => {
-                    setPerCardFormat(true);
-                    setFolds((current) => ({ ...current, format: true }));
+                  style={{
+                    transform: `translate(${selected?.photoOffsetX ?? 0}%, ${
+                      selected?.photoOffsetY ?? 0
+                    }%) scale(${selected?.photoZoom ?? 1})`,
                   }}
                   onLoad={(event) => {
                     if ("width" in frameFormat) return;
@@ -1231,6 +1688,7 @@ export function DesignStep() {
                     );
                   }}
                 />
+                </>
                 )}
                 {overlay?.enabled && (
                   <span
@@ -1238,17 +1696,109 @@ export function DesignStep() {
                     style={photoGradientStyle(overlay)}
                   />
                 )}
-                {selected.hasPlate && <span className={styles.plate} />}
+                {plaques.map((plaque) => {
+                  const { tl, tr, br, bl } = plaque.corners;
+                  const points = `${tl.x}% ${tl.y}%, ${tr.x}% ${tr.y}%, ${br.x}% ${br.y}%, ${bl.x}% ${bl.y}%`;
+                  const trimHole =
+                    plaque.trimMode === "erase"
+                      ? Math.max(8, plaque.eraserSize / 2)
+                      : 0;
+                  return (
+                    <span
+                      key={plaque.id}
+                      className={styles.plaqueShape}
+                      style={{
+                        clipPath: `polygon(${points})`,
+                        background: plaque.imageUrl ? undefined : plaque.color,
+                        opacity: plaque.opacity / 100,
+                        filter: `blur(${plaque.blur}px) brightness(${plaque.brightness / 100}) hue-rotate(${plaque.tint}deg)`,
+                        boxShadow:
+                          plaque.trimMode === "erase"
+                            ? `inset 0 0 ${trimHole}px rgba(255,255,255,${plaque.lighting / 200})`
+                            : undefined,
+                      }}
+                    >
+                      {plaque.imageUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          className={styles.plaqueImg}
+                          src={plaque.imageUrl}
+                          alt=""
+                        />
+                      ) : null}
+                    </span>
+                  );
+                })}
+                {editorTab === "plaque" &&
+                  activePlaque &&
+                  PLAQUE_CORNERS.map((corner) => {
+                    const point = activePlaque.corners[corner.id];
+                    return (
+                      <button
+                        key={corner.id}
+                        type="button"
+                        className={`${styles.plaqueHandle} ${
+                          activePlaque.selectedCorner === corner.id
+                            ? styles.plaqueHandleOn
+                            : ""
+                        }`}
+                        style={{ left: `${point.x}%`, top: `${point.y}%` }}
+                        aria-label={corner.label}
+                        disabled={disabled}
+                        onPointerDown={(event) => {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          event.currentTarget.setPointerCapture(event.pointerId);
+                          plaqueDrag.current = corner.id;
+                          patchActivePlaque({ selectedCorner: corner.id });
+                        }}
+                        onPointerMove={(event) => {
+                          if (plaqueDrag.current !== corner.id) return;
+                          const bounds = canvasHostRef.current?.getBoundingClientRect();
+                          if (!bounds || !activePlaque) return;
+                          const x = Math.min(
+                            100,
+                            Math.max(
+                              0,
+                              ((event.clientX - bounds.left) / bounds.width) * 100
+                            )
+                          );
+                          const y = Math.min(
+                            100,
+                            Math.max(
+                              0,
+                              ((event.clientY - bounds.top) / bounds.height) * 100
+                            )
+                          );
+                          patchActivePlaque({
+                            corners: {
+                              ...activePlaque.corners,
+                              [corner.id]: {
+                                x: Math.round(x * 10) / 10,
+                                y: Math.round(y * 10) / 10,
+                              },
+                            },
+                          });
+                        }}
+                        onPointerUp={() => {
+                          plaqueDrag.current = null;
+                        }}
+                      />
+                    );
+                  })}
                 {design && design.layers.map((item, index) => {
                   if (item.hidden && index !== activeIndex) return null;
                   const shadow = resolveTextShadow(item.shadow);
                   const displayScale = displayWidth / design.width || scale;
                   const noiseId = `text-shadow-noise-${index}`;
+                  const canMoveText = editorTab === "layers";
                   return (
                     <button
                       key={`${item.left}-${item.top}-${index}`}
                       type="button"
-                      className={`${styles.layer} ${index === activeIndex ? styles.layerActive : ""}`}
+                      className={`${styles.layer} ${
+                        canMoveText && index === activeIndex ? styles.layerActive : ""
+                      } ${canMoveText ? "" : styles.layerStatic}`}
                       style={{
                         left: `${(item.left / design.width) * 100}%`,
                         top: `${(item.top / design.height) * 100}%`,
@@ -1270,8 +1820,15 @@ export function DesignStep() {
                         background: item.background ?? "transparent",
                       }}
                       disabled={disabled}
-                      onPointerDown={(event) => startDrag(index, event)}
-                      onClick={() => setActiveIndex(index)}
+                      tabIndex={canMoveText ? 0 : -1}
+                      onPointerDown={(event) => {
+                        if (!canMoveText) return;
+                        startDrag(index, event);
+                      }}
+                      onClick={() => {
+                        if (!canMoveText) return;
+                        setActiveIndex(index);
+                      }}
                     >
                       {shadow.enabled && (
                         <>
@@ -1318,6 +1875,11 @@ export function DesignStep() {
                     </button>
                   );
                 })}
+                {showSafeFields ? (
+                  <span className={styles.fieldGuides} aria-hidden>
+                    <span className={styles.fieldGuideFrame} />
+                  </span>
+                ) : null}
               </div>
             ) : (
               <div
@@ -1330,50 +1892,176 @@ export function DesignStep() {
               </div>
             )}
           </div>
-
-          {cards.length > 0 && (
-          <ul className={styles.photos} aria-label="Фотографии карточек">
-            {cards.map((card, index) => {
-              const thumbFrame = perCardFormat
-                ? cardFrameSize(card, defaultFrame)
-                : defaultFrame;
-              return (
-              <li
-                key={card.id}
-                className={styles.photoItem}
-                data-photo-menu={card.id}
+          <div className={styles.canvasBar}>
+            <div className={styles.canvasBarGroup} role="group" aria-label="История правок">
+              <button
+                type="button"
+                className={styles.canvasBarIcon}
+                disabled={disabled || !canUndoCard}
+                title="Отменить последнее изменение"
+                aria-label="Отменить последнее изменение"
+                onClick={undoCardHistory}
               >
+                <ArrowCounterClockwise size={16} weight="bold" aria-hidden />
+              </button>
+              <button
+                type="button"
+                className={styles.canvasBarIcon}
+                disabled={disabled || !canRedoCard}
+                title="Вернуть отменённое изменение"
+                aria-label="Вернуть отменённое изменение"
+                onClick={redoCardHistory}
+              >
+                <ArrowClockwise size={16} weight="bold" aria-hidden />
+              </button>
+            </div>
+            <button
+              type="button"
+              className={`${styles.canvasBarSolo} ${
+                photoMoveOn ? styles.canvasBarIconOn : ""
+              }`}
+              disabled={disabled || isMeme || !hasPhoto}
+              title="Двигать фото"
+              aria-label="Двигать фото"
+              aria-pressed={photoMoveOn}
+              onClick={() => setPhotoMoveOn((on) => !on)}
+            >
+              <Hand size={16} weight="bold" aria-hidden />
+            </button>
+            <div className={styles.canvasBarEnd}>
+              <button
+                type="button"
+                className={`${styles.canvasBarSolo} ${
+                  showSafeFields ? styles.canvasBarIconOn : ""
+                }`}
+                disabled={disabled || (!hasPhoto && !isMeme)}
+                title="Рабочая область"
+                aria-label="Рабочая область"
+                aria-pressed={showSafeFields}
+                onClick={() => setShowSafeFields((on) => !on)}
+              >
+                <BoundingBox size={16} weight="bold" aria-hidden />
+              </button>
+              <div className={styles.canvasBarGroup} role="group" aria-label="Масштаб фото">
                 <button
                   type="button"
-                  className={`${styles.photo} ${card.id === selected?.id ? styles.photoActive : ""}`}
-                  aria-pressed={card.id === selected?.id}
-                  aria-label={`Карточка ${index + 1}: ${card.shortText}`}
-                  onClick={() => {
-                    setSelectedId(card.id);
-                    setActiveIndex(0);
-                    setPerCardFormat(true);
-                    setFolds((current) => ({ ...current, format: true }));
-                  }}
-                  style={
-                    {
-                      "--frame-aspect": String(
-                        thumbFrame.width / thumbFrame.height
-                      ),
-                    } as CSSProperties
+                  className={styles.canvasBarIcon}
+                  disabled={
+                    disabled ||
+                    isMeme ||
+                    !hasPhoto ||
+                    (selected?.photoZoom ?? 1) <= PHOTO_ZOOM_MIN
                   }
+                  title="Уменьшить фото"
+                  aria-label="Уменьшить фото"
+                  onClick={() => bumpPhotoZoom(-1)}
                 >
-                  {card.imageUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={card.imageUrl} alt="" />
-                  ) : isMeme ? (
-                    <span className={styles.videoFallback}>▶</span>
-                  ) : (
-                    <span className={styles.photoEmpty}>Нет фото</span>
-                  )}
-                  <span className={styles.photoIndex}>#{index + 1}</span>
-                  {card.designDirty && <span className={styles.photoBadge}>Изменено</span>}
+                  <Minus size={14} weight="bold" aria-hidden />
                 </button>
-                {!isMeme && (
+                <span className={styles.canvasBarValue} title="Масштаб фото">
+                  {Math.round((selected?.photoZoom ?? 1) * 100)}%
+                </span>
+                <button
+                  type="button"
+                  className={styles.canvasBarIcon}
+                  disabled={
+                    disabled ||
+                    isMeme ||
+                    !hasPhoto ||
+                    (selected?.photoZoom ?? 1) >= PHOTO_ZOOM_MAX
+                  }
+                  title="Увеличить фото"
+                  aria-label="Увеличить фото"
+                  onClick={() => bumpPhotoZoom(1)}
+                >
+                  <Plus size={14} weight="bold" aria-hidden />
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+          <aside className={styles.editorColumn} aria-label="Параметры оформления">
+          <EditorTabList>
+            {visibleTabs.map((tab, index) => (
+              <button
+                key={tab.key}
+                type="button"
+                role="tab"
+                aria-selected={editorTab === tab.key}
+                className={`${styles.editorTab} ${
+                  editorTab === tab.key ? styles.editorTabOn : ""
+                }`}
+                onClick={() => setEditorTab(tab.key)}
+              >
+                <span className={styles.editorTabIndex}>{index + 1}</span>
+                {tab.label}
+              </button>
+            ))}
+          </EditorTabList>
+
+          <div className={styles.editorScroll}>
+          {!isMeme && editorTab === "format" && (
+          <EditorPane title="Формат">
+          <div className={styles.visualKinds} role="tablist" aria-label="Тип визуала">
+            {VISUAL_KINDS.map((kind) => {
+              const count = cards.filter(
+                (card) => visualKindOf(card) === kind.id
+              ).length;
+              return (
+                <button
+                  key={kind.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={visualKind === kind.id}
+                  className={`${styles.visualKind} ${
+                    visualKind === kind.id ? styles.visualKindOn : ""
+                  }`}
+                  disabled={disabled}
+                  onClick={() => applyVisualKind(kind.id)}
+                >
+                  {kind.label}
+                  <span className={styles.visualKindCount}>{count}</span>
+                </button>
+              );
+            })}
+          </div>
+          <ul className={styles.visualGrid} aria-label="Визуалы">
+            {cards
+              .filter((card) => visualKindOf(card) === visualKind)
+              .map((card, index) => (
+                <li
+                  key={card.id}
+                  className={styles.visualItem}
+                  data-photo-menu={card.id}
+                >
+                  <button
+                    type="button"
+                    className={`${styles.visualTile} ${
+                      card.id === selected?.id ? styles.visualTileOn : ""
+                    }`}
+                    aria-pressed={card.id === selected?.id}
+                    disabled={disabled}
+                    onClick={() => {
+                      setSelectedId(card.id);
+                      setActiveIndex(0);
+                      applyVisualKind(visualKindOf(card));
+                    }}
+                  >
+                    <span
+                      className={styles.visualThumb}
+                      style={
+                        card.imageUrl
+                          ? { backgroundImage: `url(${card.imageUrl})` }
+                          : undefined
+                      }
+                    />
+                    <span className={styles.visualMeta}>
+                      <span className={styles.visualName}>
+                        {String(index + 1).padStart(2, "0")} · Визуал
+                      </span>
+                    </span>
+                  </button>
                   <button
                     type="button"
                     className={styles.photoMore}
@@ -1384,6 +2072,8 @@ export function DesignStep() {
                     onClick={(event) => {
                       event.stopPropagation();
                       setSelectedId(card.id);
+                      setActiveIndex(0);
+                      applyVisualKind(visualKindOf(card));
                       setPhotoMenuId((current) =>
                         current === card.id ? null : card.id
                       );
@@ -1391,117 +2081,91 @@ export function DesignStep() {
                   >
                     <DotsThree size={18} weight="bold" />
                   </button>
-                )}
-                {photoMenuId === card.id && (
-                  <div className={styles.photoMenu} role="menu">
-                    <button
-                      type="button"
-                      className={styles.photoMenuItem}
-                      role="menuitem"
-                      onClick={() => openReplaceLink(card.id)}
-                    >
-                      {card.imageUrl ? "Заменить по ссылке" : "Добавить ссылку"}
-                    </button>
-                    <button
-                      type="button"
-                      className={styles.photoMenuItem}
-                      role="menuitem"
-                      onClick={() => regenerateCardPhoto(card.id)}
-                    >
-                      Перегенерировать
-                    </button>
-                    <button
-                      type="button"
-                      className={styles.photoMenuItem}
-                      role="menuitem"
-                      onClick={() => openReplaceFile(card.id)}
-                    >
-                      Загрузить с компьютера
-                    </button>
-                  </div>
-                )}
-              </li>
-            );
-            })}
-          </ul>
-          )}
-        </div>
-
-          <aside className={styles.editorColumn} aria-label="Параметры текста">
-          {!isMeme && (
-          <EditorFold
-            title="Формат фото"
-            open={folds.format}
-            onToggle={() => toggleFold("format")}
-          >
-          <div className={styles.field}>
-            <div className={styles.formats}>
-              {cropFormats.map((item) => (
-                <button
-                  key={item.label}
-                  type="button"
-                  className={`${styles.formatButton} ${
-                    matchesFormat(
-                      item,
-                      perCardFormat ? selectedFrame : defaultFrame,
-                      cropFormats
-                    )
-                      ? styles.formatActive
-                      : ""
-                  }`}
-                  disabled={disabled}
-                  onClick={() => {
-                    const size = formatSize(item);
-                    if (!selected?.imageUrl || !perCardFormat) {
-                      setFrameFormat(item);
-                      if (size) setStageSize(size);
-                    }
-                    if (selected?.imageUrl) {
-                      setCropFormat(item);
-                    }
-                  }}
-                >
-                  {item.label}
-                </button>
+                  {photoMenuId === card.id && (
+                    <div className={styles.photoMenu} role="menu">
+                      <button
+                        type="button"
+                        className={styles.photoMenuItem}
+                        role="menuitem"
+                        onClick={() => openReplaceLink(card.id)}
+                      >
+                        {card.imageUrl ? "Заменить по ссылке" : "Добавить ссылку"}
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.photoMenuItem}
+                        role="menuitem"
+                        onClick={() => regenerateCardPhoto(card.id)}
+                      >
+                        Перегенерировать
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.photoMenuItem}
+                        role="menuitem"
+                        onClick={() => openReplaceFile(card.id)}
+                      >
+                        Загрузить с компьютера
+                      </button>
+                    </div>
+                  )}
+                </li>
               ))}
-              {selected && originals[selected.id] && (
-                <button
-                  type="button"
-                  className={styles.formatButton}
-                  disabled={disabled}
-                  onClick={() => {
-                    patchCards({ [selected.id]: { imageUrl: originals[selected.id] } });
-                    setOriginals((map) => {
-                      const next = { ...map };
-                      delete next[selected.id];
-                      return next;
-                    });
-                  }}
-                >
-                  Вернуть фото
-                </button>
-              )}
-            </div>
-          </div>
-          </EditorFold>
+            <li className={styles.visualItem}>
+              <button
+                type="button"
+                className={styles.visualAdd}
+                disabled={disabled || cards.length >= MAX_CARDS_COUNT}
+                onClick={addVisual}
+              >
+                <span className={`${styles.visualThumb} ${styles.visualAddThumb}`}>
+                  <Plus size={22} weight="bold" aria-hidden />
+                </span>
+                <span className={styles.visualMeta}>
+                  <span className={styles.visualName}>Добавить визуал</span>
+                </span>
+              </button>
+            </li>
+          </ul>
+          {selected && originals[selected.id] ? (
+            <button
+              type="button"
+              className={styles.formatButton}
+              disabled={disabled}
+              onClick={() => {
+                patchCards({ [selected.id]: { imageUrl: originals[selected.id] } });
+                setOriginals((map) => {
+                  const next = { ...map };
+                  delete next[selected.id];
+                  return next;
+                });
+              }}
+            >
+              Вернуть фото
+            </button>
+          ) : null}
+          </EditorPane>
           )}
 
-          <EditorFold
-            title="Текстовые слои"
-            open={folds.layers}
-            onToggle={() => toggleFold("layers")}
+          {editorTab === "layers" && (
+          <EditorPane
+            title="Текст"
             extra={
+              hasPhoto ? (
               <Button
                 type="button"
-                variant="secondary"
+                variant="white"
                 size="small"
                 disabled={disabled || !design}
                 onClick={addLayer}
               >
                 Добавить текст
               </Button>
+              ) : undefined
             }
           >
+          {hasPhoto ? (
+          <>
           <div className={styles.field}>
             {design?.layers.length ? (
               <ul className={styles.layerList} aria-label="Текстовые слои">
@@ -1683,46 +2347,13 @@ export function DesignStep() {
                     }
                   />
                 </Range>
-
-                <div className={styles.plaqueRow}>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    disabled={disabled}
-                    onClick={() =>
-                      changeLayer({
-                        background:
-                          layer.background === null ? "#000000" : null,
-                      })
-                    }
-                  >
-                    {layer.background !== null
-                      ? "Убрать плашку"
-                      : "Добавить плашку"}
-                  </Button>
-                  <input
-                    className={styles.color}
-                    type="color"
-                    aria-label="Цвет плашки"
-                    value={layer.background ?? "#000000"}
-                    disabled={disabled}
-                    onChange={(event) =>
-                      changeLayer({ background: event.target.value })
-                    }
-                  />
-                </div>
               </div>
             </div>
           ) : (
             <p className={styles.hint}>Выберите текст на кадре или добавьте новый</p>
           )}
-          </EditorFold>
 
-          <EditorFold
-            title="Тень текста"
-            open={folds.shadow}
-            onToggle={() => toggleFold("shadow")}
-          >
+          <h4 className={styles.blockTitle}>Тень текста</h4>
           {layer && layerShadow?.enabled ? (
             <div className={styles.shadowPanel} aria-label="Параметры тени">
               <Select
@@ -1863,13 +2494,244 @@ export function DesignStep() {
           ) : (
             <p className={styles.hint}>Сначала выберите текстовый слой</p>
           )}
-          </EditorFold>
 
-          <EditorFold
-            title="Градиент под текст"
-            open={folds.gradient}
-            onToggle={() => toggleFold("gradient")}
+          <div className={styles.blockHead}>
+            <h4 className={styles.blockTitle}>Пресеты</h4>
+            <Button
+              type="button"
+              variant="secondary"
+              size="small"
+              disabled={disabled || !design}
+              onClick={saveStyle}
+            >
+              Сохранить стиль
+            </Button>
+          </div>
+            <ul className={styles.presetList} aria-label="Пресеты стиля">
+              {presets.map((preset) => (
+                  <li
+                    key={preset.id}
+                    className={`${styles.presetRow} ${
+                      activePreset === preset.id ? styles.presetRowOn : ""
+                    }`}
+                  >
+                    <PresetColorSwatch
+                      color={preset.design.layers[0]?.color ?? "#ffffff"}
+                      disabled={disabled}
+                      onChange={(color) => changePresetColor(preset.id, color)}
+                    />
+                    <button
+                      type="button"
+                      className={styles.presetPick}
+                      disabled={disabled || (!withPhoto.length && !cards.length)}
+                      onClick={() => applyPreset(preset.design, preset.id)}
+                    >
+                      <span className={styles.presetName}>{preset.label}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`${styles.iconBtn} ${styles.iconBtnDanger}`}
+                      aria-label={`Удалить пресет «${preset.label}»`}
+                      disabled={disabled}
+                      onClick={() =>
+                        setPresetToDelete({ id: preset.id, label: preset.label })
+                      }
+                    >
+                      <TrashIcon />
+                    </button>
+                  </li>
+              ))}
+              {!presets.length && !savedPreset ? (
+                <li className={styles.hint}>Пресеты удалены — сохраните свой стиль</li>
+              ) : null}
+              {savedPreset ? (
+                <li
+                  className={`${styles.presetRow} ${
+                    activePreset === "saved" ? styles.presetRowOn : ""
+                  }`}
+                >
+                  <PresetColorSwatch
+                    color={savedPreset.layers[0]?.color ?? "#ffffff"}
+                    disabled={disabled}
+                    onChange={(color) => {
+                      const next = withLayerColor(savedPreset, color);
+                      styleClipboard = next;
+                      setSavedPreset(next);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className={styles.presetPick}
+                    disabled={disabled}
+                    onClick={() => applyPreset(savedPreset, "saved")}
+                  >
+                    <span className={styles.presetName}>Мой стиль</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`${styles.iconBtn} ${styles.iconBtnDanger}`}
+                    aria-label="Удалить пресет «Мой стиль»"
+                    disabled={disabled}
+                    onClick={() =>
+                      setPresetToDelete({ id: "saved", label: "Мой стиль" })
+                    }
+                  >
+                    <TrashIcon />
+                  </button>
+                </li>
+              ) : null}
+            </ul>
+          </>
+          ) : (
+            <p className={styles.hint}>
+              Сначала добавьте фото во вкладке Формат.
+            </p>
+          )}
+          </EditorPane>
+          )}
+
+          {editorTab === "plaque" && (
+          <EditorPane
+            title="Плашка"
+            extra={
+              <Button
+                type="button"
+                variant="white"
+                size="small"
+                disabled={disabled || !selected}
+                onClick={() => openPlaqueFile("add")}
+              >
+                <UploadSimple size={16} weight="bold" aria-hidden />
+                Загрузить плашку
+              </Button>
+            }
           >
+            {plaques.length > 0 ? (
+              <ul className={styles.layerList} aria-label="Плашки">
+                {plaques.map((item, index) => (
+                  <li
+                    key={item.id}
+                    className={`${styles.layerRow} ${styles.layerRowActions} ${
+                      item.id === activePlaque?.id ? styles.layerRowActive : ""
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      className={styles.layerPick}
+                      aria-pressed={item.id === activePlaque?.id}
+                      disabled={disabled}
+                      onClick={() => setSelectedPlaqueId(item.id)}
+                    >
+                      <span className={styles.layerPickIndex}>#{index + 1}</span>
+                      <span className={styles.layerPickText}>
+                        {item.label}
+                        {item.fileName ? ` · файл` : ""}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`${styles.iconBtn} ${styles.iconBtnDanger}`}
+                      aria-label={`Удалить ${item.label}`}
+                      disabled={disabled}
+                      onClick={() => removePlaque(item.id)}
+                    >
+                      <TrashIcon />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className={styles.hint}>
+                Нет плашки — загрузите файл с компьютера.
+              </p>
+            )}
+            {activePlaque ? (
+              <div className={styles.plaqueEditor}>
+                {!activePlaque.imageUrl ? (
+                  <input
+                    className={styles.color}
+                    type="color"
+                    aria-label="Цвет плашки"
+                    value={activePlaque.color}
+                    disabled={disabled}
+                    onChange={(event) =>
+                      patchActivePlaque({ color: event.target.value })
+                    }
+                  />
+                ) : null}
+
+                <Range
+                  label="Жёсткость"
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={activePlaque.hardness}
+                  onChange={(hardness) => patchActivePlaque({ hardness })}
+                />
+                <Range
+                  label="Сила"
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={activePlaque.strength}
+                  onChange={(strength) => patchActivePlaque({ strength })}
+                />
+                <Range
+                  label="Яркость"
+                  min={40}
+                  max={160}
+                  step={1}
+                  value={activePlaque.brightness}
+                  onChange={(brightness) => patchActivePlaque({ brightness })}
+                />
+                <Range
+                  label="Оттенок: холоднее / теплее"
+                  min={-40}
+                  max={40}
+                  step={1}
+                  value={activePlaque.tint}
+                  onChange={(tint) => patchActivePlaque({ tint })}
+                />
+                <Range
+                  label="Светотень исходного номера"
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={activePlaque.lighting}
+                  onChange={(lighting) => patchActivePlaque({ lighting })}
+                />
+                <Range
+                  label="Размытие"
+                  min={0}
+                  max={12}
+                  step={0.1}
+                  value={activePlaque.blur}
+                  onChange={(blur) => patchActivePlaque({ blur })}
+                />
+                <Range
+                  label="Непрозрачность"
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={activePlaque.opacity}
+                  onChange={(opacity) => patchActivePlaque({ opacity })}
+                />
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={disabled}
+                  onClick={matchPlaqueLight}
+                >
+                  Подобрать по освещению фото
+                </Button>
+              </div>
+            ) : null}
+          </EditorPane>
+          )}
+
+          {editorTab === "gradient" && (
+          <EditorPane title="Подложка">
+          {hasPhoto ? (
           <div className={styles.field}>
             <div className={styles.row} role="group" aria-label="Градиент под текст">
               {GRADIENT_OPTIONS.map((option) => {
@@ -1908,6 +2770,24 @@ export function DesignStep() {
               })}
             </div>
             {overlay?.enabled && (
+              <>
+                <Range
+                  label="Интенсивность"
+                  min={0}
+                  max={1}
+                  step={0.01}
+                  scale={100}
+                  value={overlay.layerOpacity}
+                  onChange={(layerOpacity) => changeOverlay({ layerOpacity })}
+                />
+                <Range
+                  label="Высота подложки"
+                  min={40}
+                  max={design?.height ?? 1080}
+                  step={1}
+                  value={overlay.height}
+                  onChange={(height) => changeOverlay({ height })}
+                />
               <div className={styles.shadowPanel}>
                 <div className={styles.rangeGrid}>
                 <Range
@@ -1989,114 +2869,17 @@ export function DesignStep() {
                 />
                 </div>
               </div>
+              </>
             )}
           </div>
-          </EditorFold>
-
-          <EditorFold
-            title="Пресеты"
-            open={folds.presets}
-            onToggle={() => toggleFold("presets")}
-            extra={
-              <Button
-                type="button"
-                variant="secondary"
-                size="small"
-                disabled={disabled || !design}
-                onClick={saveStyle}
-              >
-                Сохранить стиль
-              </Button>
-            }
-          >
-            <ul className={styles.presetList} aria-label="Пресеты стиля">
-              {presets.map((preset) => (
-                  <li
-                    key={preset.id}
-                    className={`${styles.presetRow} ${
-                      activePreset === preset.id ? styles.presetRowOn : ""
-                    }`}
-                  >
-                    <PresetColorSwatch
-                      color={preset.design.layers[0]?.color ?? "#ffffff"}
-                      disabled={disabled}
-                      onChange={(color) => changePresetColor(preset.id, color)}
-                    />
-                    <button
-                      type="button"
-                      className={styles.presetPick}
-                      disabled={disabled || (!withPhoto.length && !cards.length)}
-                      onClick={() => applyPreset(preset.design, preset.id)}
-                    >
-                      <span className={styles.presetName}>{preset.label}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className={`${styles.iconBtn} ${styles.iconBtnDanger}`}
-                      aria-label={`Удалить пресет «${preset.label}»`}
-                      disabled={disabled}
-                      onClick={() =>
-                        setPresetToDelete({ id: preset.id, label: preset.label })
-                      }
-                    >
-                      <TrashIcon />
-                    </button>
-                  </li>
-              ))}
-              {!presets.length && !savedPreset ? (
-                <li className={styles.hint}>Пресеты удалены — сохраните свой стиль</li>
-              ) : null}
-              {savedPreset ? (
-                <li
-                  className={`${styles.presetRow} ${
-                    activePreset === "saved" ? styles.presetRowOn : ""
-                  }`}
-                >
-                  <PresetColorSwatch
-                    color={savedPreset.layers[0]?.color ?? "#ffffff"}
-                    disabled={disabled}
-                    onChange={(color) => {
-                      const next = withLayerColor(savedPreset, color);
-                      styleClipboard = next;
-                      setSavedPreset(next);
-                    }}
-                  />
-                  <button
-                    type="button"
-                    className={styles.presetPick}
-                    disabled={disabled}
-                    onClick={() => applyPreset(savedPreset, "saved")}
-                  >
-                    <span className={styles.presetName}>Мой стиль</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={`${styles.iconBtn} ${styles.iconBtnDanger}`}
-                    aria-label="Удалить пресет «Мой стиль»"
-                    disabled={disabled}
-                    onClick={() =>
-                      setPresetToDelete({ id: "saved", label: "Мой стиль" })
-                    }
-                  >
-                    <TrashIcon />
-                  </button>
-                </li>
-              ) : null}
-            </ul>
-          </EditorFold>
-
-          {!isMeme && (
-            <Button
-              type="button"
-              variant="primary"
-              fullWidth
-              title="Шрифт, цвета и место текста — на остальные карточки, текст у каждой свой"
-              disabled={disabled || !design?.layers.length || withPhoto.length < 2}
-              onClick={applyToAll}
-            >
-              Применить на все карточки
-            </Button>
+          ) : (
+            <p className={styles.hint}>
+              Сначала добавьте фото во вкладке Формат.
+            </p>
           )}
+          </EditorPane>
+          )}
+          </div>
           </aside>
       </div>
 
@@ -2106,6 +2889,13 @@ export function DesignStep() {
         accept="image/*"
         className={styles.fileHidden}
         onChange={(event) => handlePhotoFile(event.target.files)}
+      />
+      <input
+        ref={plaqueFileRef}
+        type="file"
+        accept="image/*"
+        className={styles.fileHidden}
+        onChange={(event) => handlePlaqueFile(event.target.files)}
       />
 
       <Modal

@@ -73,19 +73,105 @@
 
 .layout {
   display: grid;
-  grid-template-columns: minmax(260px, 1fr) minmax(0, 1.15fr);
-  grid-template-areas: "editor preview";
+  grid-template-columns: minmax(0, 1.1fr) minmax(280px, 1fr);
+  grid-template-areas: "preview editor";
   gap: 20px;
-  align-items: start;
+  align-items: stretch;
   margin-top: 20px;
+  min-height: 0;
 }
 
 .editorColumn {
   grid-area: editor;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
   min-width: 0;
+  min-height: 0;
+  max-height: min(72vh, 760px);
+  overflow: hidden;
+}
+
+.editorScroll {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0 2px 28px 0;
+  scrollbar-width: thin;
+}
+
+.editorTabs {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 0;
+  width: 100%;
+  flex: 0 0 auto;
+  padding: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--bg-muted);
+  z-index: 2;
+}
+
+.editorTab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-heading);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.editorTabOn {
+  background: var(--bg-white);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: var(--shadow-sm);
+}
+
+.editorTabIndex {
+  color: inherit;
+  opacity: 0.55;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  overflow: visible;
+}
+
+.tabPanelHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.tabPanelTitle {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
 }
 
 .presetList {
@@ -158,6 +244,9 @@
   flex-direction: column;
   gap: 10px;
   min-width: 0;
+  position: sticky;
+  top: 0;
+  align-self: start;
 }
 
 .fold {
@@ -285,6 +374,7 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
   gap: 14px 16px;
+  overflow: visible;
 }
 
 .layerCol {
@@ -292,6 +382,7 @@
   flex-direction: column;
   gap: 14px;
   min-width: 0;
+  overflow: visible;
 }
 
 .shadowPanel {
@@ -313,6 +404,15 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.rangeField {
+  gap: 0;
+}
+
+.rangeField .label {
+  line-height: 1.2;
+  margin-bottom: 2px;
 }
 
 .label {
@@ -390,6 +490,32 @@
 .layerRowHidden .layerPickText {
   color: var(--text-light);
   text-decoration: line-through;
+}
+
+.layerRowActions {
+  grid-template-columns: minmax(0, 1fr) 36px;
+}
+
+.plaqueHeadActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.plaqueEmpty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.plaqueImg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  pointer-events: none;
 }
 
 .layerPick {
@@ -583,6 +709,125 @@
   justify-content: center;
 }
 
+.visualKinds {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+  padding-bottom: 4px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.visualKind {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 6px 14px;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-light);
+  font-family: var(--font-heading);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.visualKindOn {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.visualKindCount {
+  font-weight: 500;
+  opacity: 0.72;
+}
+
+.visualGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  list-style: none;
+}
+
+.visualItem {
+  position: relative;
+  overflow: visible;
+}
+
+.visualTile,
+.visualAdd {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 0;
+  padding: 10px;
+  border-radius: var(--radius-lg);
+  text-align: left;
+  cursor: pointer;
+}
+
+.visualTile {
+  gap: 6px;
+  border: 1.5px solid transparent;
+  background: var(--bg-muted);
+}
+
+.visualTileOn {
+  border-color: var(--accent);
+  background: var(--accent-muted);
+}
+
+.visualThumb {
+  display: block;
+  width: 100%;
+  height: 76px;
+  border-radius: 10px;
+  background: #ececee center / cover no-repeat;
+}
+
+.visualMeta {
+  display: flex;
+  flex-direction: column;
+  padding: 0 2px;
+}
+
+.visualName {
+  font-family: var(--font-heading);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.visualAdd {
+  gap: 6px;
+  border: 1.5px dashed rgba(0, 0, 0, 0.18);
+  background: transparent;
+  color: var(--text-light);
+}
+
+.visualAddThumb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+}
+
+.visualAdd:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--text);
+  background: var(--accent-muted);
+}
+
+.visualAdd:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .formats {
   display: flex;
   flex-wrap: wrap;
@@ -659,8 +904,9 @@
 }
 
 .range {
-  flex: 1;
-  min-width: 0;
+  flex: 1 1 0;
+  width: 100%;
+  min-width: 48px;
   height: 6px;
   margin: 0;
   appearance: none;
@@ -694,12 +940,13 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 40px;
+  min-height: 36px;
 }
 
 .rangeInput {
   width: 64px;
   flex: 0 0 64px;
+  max-width: 64px;
   min-height: 36px;
   padding: 6px 8px;
   border: none;
@@ -716,8 +963,52 @@
   box-shadow: var(--field-ring-focus);
 }
 
+.plaqueEditor {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cornerRow {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.cornerBtn {
+  min-height: 36px;
+  padding: 6px 8px;
+  border: 1.5px solid transparent;
+  border-radius: var(--radius);
+  background: var(--bg-muted);
+  color: var(--text-muted);
+  font-family: var(--font-heading);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  cursor: pointer;
+}
+
+.cornerBtn:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.cornerBtnOn {
+  background: var(--accent-muted);
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.plaqueWarn {
+  margin: 0;
+  color: var(--danger);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
 .plaqueRow {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
@@ -727,15 +1018,101 @@
   min-width: 0;
 }
 
+.textLink {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.textLink:hover:not(:disabled) {
+  color: var(--danger);
+}
+
+.textLink:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.plaqueTrim {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+.plaqueShape {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.plaqueHandle {
+  position: absolute;
+  z-index: 5;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 2px solid var(--bg-white);
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: var(--shadow-sm);
+  transform: translate(-50%, -50%);
+  cursor: grab;
+}
+
+.plaqueHandleOn {
+  width: 16px;
+  height: 16px;
+  background: var(--accent-hover);
+}
+
+.plaqueHandle:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
 .rangeGrid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px 10px;
+  gap: 12px 16px;
+  overflow: visible;
+}
+
+.rangeGrid .field {
+  min-width: 0;
+  overflow: visible;
+}
+
+.rangeGrid .rangeRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.rangeGrid .range {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 48px;
 }
 
 .rangeGrid .rangeInput {
-  width: 100%;
+  width: 52px;
+  flex: 0 0 52px;
+  max-width: 52px;
+}
+
+.rangeGrid .rangeRow:not(:has(.range)) .rangeInput {
   flex: 1 1 auto;
+  width: 100%;
+  max-width: none;
 }
 
 .strokeField .rangeInput {
@@ -801,6 +1178,109 @@
   min-width: 0;
 }
 
+.canvasBar {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin-top: 8px;
+}
+
+.previewVertical .canvasBar {
+  width: min(100%, 420px);
+}
+
+.canvasBarGroup {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-muted);
+}
+
+.canvasBarEnd {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.canvasBarSolo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: var(--bg-muted);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.canvasBarSolo:hover:not(:disabled),
+.canvasBarIconOn {
+  background: var(--accent-muted);
+}
+
+.canvasBarSolo:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.fieldGuides {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+}
+
+.fieldGuideFrame {
+  position: absolute;
+  inset: 3.5%;
+  border: 1.5px dashed rgba(255, 255, 255, 0.92);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.28);
+}
+
+.canvasBarIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.canvasBarIcon:hover:not(:disabled) {
+  background: var(--accent-muted);
+}
+
+.canvasBarIcon:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.canvasBarValue {
+  min-width: 40px;
+  padding: 0 2px;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
 .canvasHost {
   position: relative;
   width: 100%;
@@ -818,11 +1298,36 @@
 }
 
 .previewVertical .canvasHost {
-  width: min(100%, 220px);
+  width: min(100%, 420px);
   height: auto;
   max-width: 100%;
   max-height: var(--preview-h);
   aspect-ratio: var(--frame-aspect, 9 / 16);
+}
+
+.canvasZoomable {
+  cursor: zoom-in;
+}
+
+.canvasPannable {
+  cursor: grab;
+}
+
+.canvasPannable:active {
+  cursor: grabbing;
+}
+
+.photoFill {
+  position: absolute;
+  inset: -20%;
+  display: block;
+  width: 140%;
+  height: 140%;
+  object-fit: cover;
+  filter: blur(28px) saturate(1.08);
+  transform: scale(1.12);
+  user-select: none;
+  pointer-events: none;
 }
 
 .photoImg {
@@ -832,6 +1337,8 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
+  transform-origin: center center;
+  will-change: transform;
   user-select: none;
   pointer-events: none;
 }
@@ -887,6 +1394,16 @@
 .layerActive {
   border-color: var(--accent);
   z-index: 2;
+}
+
+.layerStatic {
+  pointer-events: none;
+  cursor: default;
+  border-color: transparent;
+}
+
+.layerStatic:active {
+  cursor: default;
 }
 
 .emptyStage {
@@ -956,9 +1473,10 @@
 .photoMenu {
   position: absolute;
   top: 36px;
-  right: 4px;
+  left: 8px;
+  right: 8px;
   z-index: 8;
-  min-width: 208px;
+  min-width: 0;
   padding: 4px 0;
   border-radius: 12px;
   background: var(--bg-white);
@@ -970,7 +1488,7 @@
 .photoMenuItem {
   display: block;
   width: 100%;
-  padding: 10px 14px;
+  padding: 10px 12px;
   border: none;
   border-radius: 0;
   background: transparent;
@@ -978,6 +1496,7 @@
   font: inherit;
   font-size: 13px;
   text-align: left;
+  white-space: normal;
   cursor: pointer;
 }
 
@@ -1094,6 +1613,16 @@
     grid-template-areas:
       "preview"
       "editor";
+    align-items: start;
+  }
+
+  .previewColumn {
+    position: static;
+  }
+
+  .editorColumn {
+    max-height: min(70vh, 640px);
+    overflow: hidden;
   }
 
   .previewVertical .canvasHost {

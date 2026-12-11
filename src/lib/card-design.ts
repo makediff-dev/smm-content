@@ -2,13 +2,64 @@ import type { CSSProperties } from "react";
 import type {
   Card,
   CardDesign,
+  CardPlaque,
   GradientPlacement,
   PhotoGradient,
+  PlaqueCornerId,
   TextLayer,
   TextShadow,
 } from "@/types";
 
 export const DESIGN_WIDTH = 1080;
+
+export const PLAQUE_CORNERS: { id: PlaqueCornerId; label: string }[] = [
+  { id: "tl", label: "ЛВ" },
+  { id: "tr", label: "ПВ" },
+  { id: "br", label: "ПН" },
+  { id: "bl", label: "ЛН" },
+];
+
+export const DEFAULT_PLAQUE_CORNERS: CardPlaque["corners"] = {
+  tl: { x: 18, y: 64 },
+  tr: { x: 82, y: 64 },
+  br: { x: 82, y: 80 },
+  bl: { x: 18, y: 80 },
+};
+
+export function createDefaultPlaque(
+  index = 1,
+  source?: { imageUrl?: string; fileName?: string }
+): CardPlaque {
+  const fileName = source?.fileName?.trim();
+  return {
+    id: `plaque-${Date.now()}-${index}`,
+    label: fileName ? fileName.replace(/\.[^.]+$/, "") : `Плашка ${index}`,
+    color: "#111111",
+    imageUrl: source?.imageUrl,
+    fileName,
+    corners: {
+      tl: { ...DEFAULT_PLAQUE_CORNERS.tl },
+      tr: { ...DEFAULT_PLAQUE_CORNERS.tr },
+      br: { ...DEFAULT_PLAQUE_CORNERS.br },
+      bl: { ...DEFAULT_PLAQUE_CORNERS.bl },
+    },
+    selectedCorner: "bl",
+    eraserSize: 20,
+    hardness: 60,
+    strength: 100,
+    brightness: 100,
+    tint: 0,
+    lighting: 65,
+    blur: 0.5,
+    opacity: 100,
+    trimMode: "off",
+  };
+}
+
+export function plaqueCornersCross(plaque: CardPlaque): boolean {
+  const { tl, tr, br, bl } = plaque.corners;
+  return tl.x >= tr.x || bl.x >= br.x || tl.y >= bl.y || tr.y >= br.y;
+}
 
 export const DESIGN_FONTS = [
   "Montserrat",

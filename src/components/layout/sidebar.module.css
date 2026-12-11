@@ -8,8 +8,36 @@
   box-shadow: 1px 0 0 var(--border-subtle);
 }
 
+.logoRow {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 20px 12px 16px 20px;
+}
+
 .logo {
-  padding: 24px 20px 20px;
+  min-width: 0;
+}
+
+.collapseBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  margin-top: -2px;
+  padding: 0;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.collapseBtn:hover {
+  background: var(--bg-muted);
 }
 
 .logoText {
@@ -190,6 +218,80 @@
 .logoutBtn:hover {
   background: var(--accent-muted);
   color: var(--accent);
+}
+
+@media (min-width: 1200px) {
+  .sidebar {
+    transition: width 0.2s ease, min-width 0.2s ease;
+  }
+
+  .sidebarCollapsed {
+    width: 76px;
+    min-width: 76px;
+  }
+
+  .sidebarCollapsed .logoRow {
+    justify-content: center;
+    padding: 20px 8px 12px;
+  }
+
+  .sidebarCollapsed .logo {
+    display: none;
+  }
+
+  .sidebarCollapsed .nav {
+    padding: 8px 10px;
+  }
+
+  .sidebarCollapsed .navItem {
+    justify-content: center;
+    gap: 0;
+    padding: 10px;
+  }
+
+  .sidebarCollapsed .active {
+    padding-left: 10px;
+  }
+
+  .sidebarCollapsed .active::before {
+    display: none;
+  }
+
+  .sidebarCollapsed .navLabel,
+  .sidebarCollapsed .accountText,
+  .sidebarCollapsed .logoutLabel {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+  }
+
+  .sidebarCollapsed .navBadge {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    font-size: 9px;
+  }
+
+  .sidebarCollapsed .account {
+    padding: 10px 8px;
+    margin: 8px 8px 12px;
+  }
+
+  .sidebarCollapsed .accountInfo {
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+
+  .sidebarCollapsed .logoutBtn {
+    padding: 9px;
+  }
 }
 
 @media (max-width: 1199px) {
