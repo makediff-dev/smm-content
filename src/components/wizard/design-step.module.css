@@ -43,20 +43,53 @@
 .sourcePhotoList {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 10px;
   list-style: none;
+}
+
+.sourcePhotoItem {
+  position: relative;
+  overflow: visible;
 }
 
 .sourcePhoto {
   display: block;
-  width: 72px;
-  height: 72px;
+  width: 104px;
+  height: 104px;
   padding: 0;
   border: none;
-  border-radius: var(--radius);
+  border-radius: 16px;
   overflow: hidden;
   background: var(--bg-muted);
   cursor: pointer;
+}
+
+.sourcePhotoMore {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: var(--bg-white);
+  color: var(--text);
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+}
+
+.sourcePhotoMore:hover:not(:disabled) {
+  background: var(--bg-muted);
+}
+
+.sourcePhotoMore:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .sourcePhoto img {

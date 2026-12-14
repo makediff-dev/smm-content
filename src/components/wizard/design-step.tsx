@@ -876,6 +876,12 @@ export function DesignStep() {
     null
   );
   const photoMenuRef = useRef<HTMLDivElement>(null);
+  const [pagePhotoMenuKey, setPagePhotoMenuKey] = useState<string | null>(null);
+  const [pagePhotoMenuPos, setPagePhotoMenuPos] = useState<{
+    top: number;
+    left: number;
+  } | null>(null);
+  const pagePhotoMenuRef = useRef<HTMLDivElement>(null);
   const [replaceLinkCardId, setReplaceLinkCardId] = useState<string | null>(null);
   const [replaceLink, setReplaceLink] = useState("");
   const [photoBusyId, setPhotoBusyId] = useState<string | null>(null);
@@ -960,6 +966,67 @@ export function DesignStep() {
       document.removeEventListener("keydown", onKey);
     };
   }, [photoMenuId]);
+
+  useLayoutEffect(() => {
+    if (!pagePhotoMenuKey) {
+      setPagePhotoMenuPos(null);
+      return;
+    }
+
+    const place = () => {
+      const trigger = document.querySelector(
+        `[data-page-photo-menu="${pagePhotoMenuKey}"] [data-page-photo-more]`
+      );
+      if (!(trigger instanceof HTMLElement)) return;
+      const rect = trigger.getBoundingClientRect();
+      const menu = pagePhotoMenuRef.current;
+      const width = menu?.offsetWidth ?? 220;
+      const height = menu?.offsetHeight ?? 0;
+      const left = Math.min(
+        Math.max(12, rect.right - width),
+        window.innerWidth - width - 12
+      );
+      const top =
+        rect.bottom + 8 + height > window.innerHeight - 12
+          ? Math.max(12, rect.top - height - 8)
+          : rect.bottom + 8;
+      setPagePhotoMenuPos({ top, left });
+    };
+
+    place();
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
+  }, [pagePhotoMenuKey]);
+
+  useEffect(() => {
+    if (!pagePhotoMenuKey) return;
+
+    const close = (event: Event) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      const root = document.querySelector(
+        `[data-page-photo-menu="${pagePhotoMenuKey}"]`
+      );
+      if (root?.contains(target)) return;
+      if (pagePhotoMenuRef.current?.contains(target)) return;
+      setPagePhotoMenuKey(null);
+    };
+
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setPagePhotoMenuKey(null);
+    };
+
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [pagePhotoMenuKey]);
 
   useEffect(() => {
     if (isSlideshow) {
@@ -1706,6 +1773,55 @@ export function DesignStep() {
     setCardImage(target.id, imageUrl);
   };
 
+  const addPagePhotoToKinds = (imageUrl: string, kinds: VisualKind[]) => {
+    if (disabled || isMeme || kinds.length === 0) return;
+    let next = cards;
+    let lastId = selectedId;
+    for (const kind of kinds) {
+      const spec = formatSpec(kind);
+      const empty = next.find(
+        (card) => visualKindOf(card) === kind && !card.imageUrl
+      );
+      if (empty) {
+        const current = ensureCardDesign(empty, spec);
+        next = next.map((card) =>
+          card.id === empty.id
+            ? {
+                ...card,
+                imageUrl,
+                visualKind: kind,
+                status: "ready",
+                designDirty: true,
+                design: resizeCardDesign(current, spec),
+                photoZoom: 1,
+                photoOffsetX: 0,
+                photoOffsetY: 0,
+              }
+            : card
+        );
+        lastId = empty.id;
+        continue;
+      }
+      if (next.length >= MAX_CARDS_COUNT) continue;
+      const card = makeVisualCard({
+        id: `card-visual-${Date.now()}-${kind}`,
+        imageUrl,
+        visualKind: kind,
+        status: "ready",
+        design: createCardDesignForFrame("", spec),
+      });
+      next = [...next, card];
+      lastId = card.id;
+    }
+    replaceCards(next);
+    if (lastId) {
+      setSelectedId(lastId);
+      setActiveIndex(0);
+    }
+    applyVisualKind(kinds[kinds.length - 1]);
+    setPagePhotoMenuKey(null);
+  };
+
   const setCardImage = (cardId: string, imageUrl: string, base: Card[] = cards) => {
     if (base.length === 0) {
       applyPagePhoto(imageUrl);
@@ -1978,7 +2094,7 @@ export function DesignStep() {
           : "Текст на фото ставится здесь, а не нейросетью. Перетащите подпись по кадру; выделенный слой правится справа."}
       </p>
 
-      {!isMeme && withPhoto.length === 0 && (
+      {!isMeme && (
         <div className={styles.generateBar}>
           <Button type="button" onClick={handleGeneratePhotos} disabled={disabled || busy}>
             <Sparkle size={16} weight="fill" aria-hidden />
@@ -2011,8 +2127,14 @@ export function DesignStep() {
         <div className={styles.sourcePhotos}>
           <p className={styles.sourcePhotosLabel}>Фото со страницы</p>
           <ul className={styles.sourcePhotoList} aria-label="Фотографии из источника">
-            {pagePhotos.map((imageUrl, index) => (
-              <li key={`${imageUrl}-${index}`}>
+            {pagePhotos.map((imageUrl, index) => {
+              const menuKey = String(index);
+              return (
+              <li
+                key={`${imageUrl}-${index}`}
+                className={styles.sourcePhotoItem}
+                data-page-photo-menu={menuKey}
+              >
                 <button
                   type="button"
                   className={styles.sourcePhoto}
@@ -2023,9 +2145,97 @@ export function DesignStep() {
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={imageUrl} alt="" />
                 </button>
+                <button
+                  type="button"
+                  className={styles.sourcePhotoMore}
+                  data-page-photo-more=""
+                  aria-label={`Добавить фото ${index + 1} в формат`}
+                  aria-haspopup="menu"
+                  aria-expanded={pagePhotoMenuKey === menuKey}
+                  disabled={disabled}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setPhotoMenuId(null);
+                    setPagePhotoMenuKey((current) =>
+                      current === menuKey ? null : menuKey
+                    );
+                  }}
+                >
+                  <DotsThree size={18} weight="bold" />
+                </button>
               </li>
-            ))}
+              );
+            })}
           </ul>
+          {pagePhotoMenuKey
+            ? createPortal(
+                <div
+                  ref={pagePhotoMenuRef}
+                  className={styles.photoMenu}
+                  role="menu"
+                  style={
+                    pagePhotoMenuPos
+                      ? { top: pagePhotoMenuPos.top, left: pagePhotoMenuPos.left }
+                      : { visibility: "hidden" }
+                  }
+                >
+                  <button
+                    type="button"
+                    className={styles.photoMenuItem}
+                    role="menuitem"
+                    onClick={() =>
+                      addPagePhotoToKinds(
+                        pagePhotos[Number(pagePhotoMenuKey)],
+                        ["post"]
+                      )
+                    }
+                  >
+                    В посты
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.photoMenuItem}
+                    role="menuitem"
+                    onClick={() =>
+                      addPagePhotoToKinds(
+                        pagePhotos[Number(pagePhotoMenuKey)],
+                        ["telegram"]
+                      )
+                    }
+                  >
+                    В ТГ
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.photoMenuItem}
+                    role="menuitem"
+                    onClick={() =>
+                      addPagePhotoToKinds(
+                        pagePhotos[Number(pagePhotoMenuKey)],
+                        ["stories"]
+                      )
+                    }
+                  >
+                    В сторис
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.photoMenuItem}
+                    role="menuitem"
+                    onClick={() =>
+                      addPagePhotoToKinds(pagePhotos[Number(pagePhotoMenuKey)], [
+                        "post",
+                        "telegram",
+                        "stories",
+                      ])
+                    }
+                  >
+                    Во все сразу
+                  </button>
+                </div>,
+                document.body
+              )
+            : null}
         </div>
       )}
 
@@ -2530,6 +2740,7 @@ export function DesignStep() {
                       setSelectedId(card.id);
                       setActiveIndex(0);
                       applyVisualKind(visualKindOf(card));
+                      setPagePhotoMenuKey(null);
                       setPhotoMenuId((current) =>
                         current === card.id ? null : card.id
                       );
