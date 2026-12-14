@@ -71,6 +71,27 @@
   opacity: 0.6;
 }
 
+.workspace {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  margin-bottom: 0;
+}
+
+@media (min-width: 1200px) {
+  .workspace {
+    flex: 1 1 auto;
+    overflow: visible;
+  }
+}
+
+.heading,
+.subtitle,
+.generateBar,
+.sourcePhotos {
+  flex: 0 0 auto;
+}
+
 .layout {
   display: grid;
   grid-template-columns: minmax(0, 1.1fr) minmax(280px, 1fr);
@@ -81,6 +102,14 @@
   min-height: 0;
 }
 
+@media (min-width: 1200px) {
+  .layout {
+    flex: 1 1 auto;
+    grid-template-rows: auto;
+    align-items: stretch;
+  }
+}
+
 .editorColumn {
   grid-area: editor;
   display: flex;
@@ -88,7 +117,7 @@
   gap: 12px;
   min-width: 0;
   min-height: 0;
-  max-height: min(72vh, 760px);
+  height: auto;
   overflow: hidden;
 }
 
@@ -174,6 +203,54 @@
   letter-spacing: -0.03em;
 }
 
+.presetFold {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.presetFoldHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.presetFoldToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: none;
+  border-radius: var(--radius);
+  background: var(--bg-muted);
+  color: var(--text);
+  font-family: var(--font-heading);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  text-align: left;
+  cursor: pointer;
+}
+
+.presetFoldToggle:hover {
+  background: var(--btn-muted);
+}
+
+.presetFoldCaret {
+  margin-left: auto;
+  flex-shrink: 0;
+  color: var(--text-muted);
+  transition: transform 0.15s ease;
+}
+
+.presetFoldCaretClosed {
+  transform: rotate(-90deg);
+}
+
 .presetList {
   display: flex;
   flex-direction: column;
@@ -239,15 +316,19 @@
 .previewColumn {
   --frame-aspect: 1;
   --preview-h: min(64vh, 640px);
+  --canvas-bar-h: 40px;
+  --canvas-bar-min: 272px;
   grid-area: preview;
   display: flex;
   flex-direction: column;
+  justify-content: flex-start;
+  align-items: stretch;
   gap: 10px;
   min-width: 0;
-  position: sticky;
-  top: 0;
-  align-self: start;
+  min-height: 0;
+  align-self: stretch;
 }
+
 
 .fold {
   border: 1px solid rgba(0, 0, 0, 0.14);
@@ -306,6 +387,10 @@
 
 .previewSquare {
   --frame-aspect: 1;
+}
+
+.previewLandscape {
+  --frame-aspect: 1.4286;
 }
 
 .previewVertical {
@@ -783,11 +868,22 @@
 }
 
 .visualThumb {
-  display: block;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 100%;
-  height: 76px;
+  aspect-ratio: 1;
   border-radius: 10px;
-  background: #ececee center / cover no-repeat;
+  overflow: hidden;
+  background: #e8e8ea;
+  container-type: size;
+}
+
+.visualThumbFrame {
+  display: block;
+  width: min(100cqw, calc(100cqh * var(--visual-kind-aspect, 1)));
+  height: min(100cqh, calc(100cqw / var(--visual-kind-aspect, 1)));
+  background: #dedee1 center / cover no-repeat;
 }
 
 .visualMeta {
@@ -814,7 +910,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: transparent;
+  background: #dedee1;
 }
 
 .visualAdd:hover:not(:disabled) {
@@ -1171,24 +1267,35 @@
 .stage {
   position: relative;
   display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
   justify-content: flex-start;
-  align-items: flex-start;
+  align-items: stretch;
   width: 100%;
   max-width: 100%;
   min-width: 0;
+  min-height: 0;
+}
+
+.canvasStack {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 0;
 }
 
 .canvasBar {
   display: flex;
+  flex: 0 0 auto;
   flex-wrap: nowrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   width: 100%;
-  margin-top: 8px;
-}
-
-.previewVertical .canvasBar {
-  width: min(100%, 420px);
+  min-width: var(--canvas-bar-min, 272px);
 }
 
 .canvasBarGroup {
@@ -1281,28 +1388,70 @@
   text-align: center;
 }
 
-.canvasHost {
+.canvasWell {
   position: relative;
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
   width: 100%;
   max-width: 100%;
-  aspect-ratio: var(--frame-aspect, 1);
-  height: auto;
+  min-width: 0;
+  aspect-ratio: 1;
   border-radius: var(--radius);
   overflow: hidden;
   box-shadow: var(--shadow-sm);
-  background: var(--bg-muted);
+  background: #e8e8ea;
+  container-type: size;
 }
 
-.previewVertical .stage {
+.canvasHost {
+  position: relative;
+  flex: 0 0 auto;
+  width: min(100cqw, calc(100cqh * var(--frame-aspect, 1)));
+  height: min(100cqh, calc(100cqw / var(--frame-aspect, 1)));
+  overflow: hidden;
+  background: #dedee1;
+}
+
+.previewVertical .stage,
+.previewLandscape .stage {
+  width: 100%;
   justify-content: flex-start;
 }
 
-.previewVertical .canvasHost {
-  width: min(100%, 420px);
-  height: auto;
-  max-width: 100%;
-  max-height: var(--preview-h);
-  aspect-ratio: var(--frame-aspect, 9 / 16);
+@media (min-width: 1200px) {
+  .previewColumn {
+    width: 100%;
+    max-width: 100%;
+    height: auto;
+    max-height: none;
+    overflow: visible;
+  }
+
+  .stage,
+  .previewVertical .stage,
+  .previewLandscape .stage,
+  .previewEmpty .stage {
+    flex: 0 0 auto;
+    width: 100%;
+    min-height: 0;
+    max-height: none;
+  }
+
+  .canvasStack {
+    width: 100%;
+    min-height: 0;
+    max-height: none;
+  }
+
+  .canvasWell {
+    flex: 0 0 auto;
+    width: 100%;
+    aspect-ratio: 1;
+    min-height: 0;
+    max-height: none;
+  }
 }
 
 .canvasZoomable {
@@ -1407,11 +1556,10 @@
 }
 
 .emptyStage {
-  width: 100%;
-  min-height: 280px;
   display: flex;
   align-items: center;
   justify-content: center;
+  min-height: 0;
   padding: 24px;
   color: var(--text-muted);
   text-align: center;
@@ -1471,24 +1619,22 @@
 }
 
 .photoMenu {
-  position: absolute;
-  top: 36px;
-  left: 8px;
-  right: 8px;
-  z-index: 8;
-  min-width: 0;
+  position: fixed;
+  z-index: 80;
+  width: max-content;
+  max-width: none;
   padding: 4px 0;
   border-radius: 12px;
   background: var(--bg-white);
   box-shadow:
-    0 10px 28px rgba(0, 0, 0, 0.18),
-    0 2px 8px rgba(0, 0, 0, 0.1);
+    0 0 0 1px rgba(0, 0, 0, 0.06),
+    0 8px 20px rgba(0, 0, 0, 0.1);
 }
 
 .photoMenuItem {
   display: block;
   width: 100%;
-  padding: 10px 12px;
+  padding: 10px 14px;
   border: none;
   border-radius: 0;
   background: transparent;
@@ -1496,7 +1642,7 @@
   font: inherit;
   font-size: 13px;
   text-align: left;
-  white-space: normal;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -1608,16 +1754,43 @@
 }
 
 @media (max-width: 900px) {
+  .workspace {
+    flex: none;
+  }
+
   .layout {
+    flex: none;
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
     grid-template-areas:
       "preview"
       "editor";
     align-items: start;
   }
 
+  .stage {
+    flex: 0 0 auto;
+    container-type: inline-size;
+  }
+
+  .canvasStack {
+    width: 100%;
+    max-height: none;
+  }
+
+  .canvasWell {
+    flex: 0 0 auto;
+    width: 100%;
+    min-height: 0;
+    max-height: none;
+    aspect-ratio: 1;
+  }
+
   .previewColumn {
     position: static;
+    height: auto;
+    max-height: none;
+    overflow: visible;
   }
 
   .editorColumn {
@@ -1625,10 +1798,8 @@
     overflow: hidden;
   }
 
-  .previewVertical .canvasHost {
-    width: min(100%, 220px);
-    height: auto;
-    aspect-ratio: 9 / 16;
+  .previewVertical .canvasStack {
+    width: 100%;
   }
 
   .photos {

@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -10,10 +11,12 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
 import {
   ArrowClockwise,
   ArrowCounterClockwise,
   BoundingBox,
+  CaretDown,
   DotsThree,
   Hand,
   LinkSimple,
@@ -32,7 +35,7 @@ import { Select } from "@/components/ui/select";
 import { DesignCropModal } from "@/components/wizard/design-crop-modal";
 import { useWizardStepDisabled } from "@/components/wizard/wizard-step-context";
 import {
-  createCardDesign,
+  createCardDesignForFrame,
   createDefaultPlaque,
   createTextLayer,
   PLAQUE_CORNERS,
@@ -109,6 +112,9 @@ function visualKindOf(card: Card): VisualKind {
   const width = card.design?.width ?? 0;
   const height = card.design?.height ?? 0;
   if (height > 0 && width > 0) {
+    if (height === 1920 && width === 1080) return "stories";
+    if (width === 1000 && height === 700) return "telegram";
+    if (width === 1080 && height === 1080) return "post";
     if (height / width >= 1.5) return "stories";
     if (width / height >= 1.25) return "telegram";
   }
@@ -136,16 +142,6 @@ function isSameFrame(
   right: { width: number; height: number }
 ) {
   return left.width === right.width && left.height === right.height;
-}
-
-function cardFrameSize(
-  card: { design?: { width: number; height: number } } | undefined,
-  fallback: { width: number; height: number }
-) {
-  if (card?.design?.width && card.design.height) {
-    return { width: card.design.width, height: card.design.height };
-  }
-  return fallback;
 }
 
 const PHOTO_ZOOM_MIN = 0.25;
@@ -184,8 +180,6 @@ function matchesFormat(
     return Boolean(size && isSameFrame(size, frame));
   });
 }
-
-let styleClipboard: CardDesign | null = null;
 
 const GRADIENT_OPTIONS: { value: GradientPlacement | null; label: string }[] = [
   { value: null, label: "Нет" },
@@ -398,6 +392,155 @@ const STYLE_PRESETS = [
     { enabled: true, placement: "bottom", color: "#1a1a1a" }
   ),
 ];
+
+function StylePresetsPanel({
+  disabled,
+  canApply,
+  presets,
+  activePreset,
+  onApply,
+  onChangeColor,
+  onDelete,
+}: {
+  disabled: boolean;
+  canApply: boolean;
+  presets: Array<{ id: string; label: string; design: CardDesign }>;
+  activePreset: string | null;
+  onApply: (design: CardDesign, id: string) => void;
+  onChangeColor: (id: string, color: string) => void;
+  onDelete: (preset: { id: string; label: string }) => void;
+}) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <div className={styles.presetFold}>
+      <div className={styles.presetFoldHead}>
+        <button
+          type="button"
+          className={styles.presetFoldToggle}
+          aria-expanded={open}
+          onClick={() => setOpen((current) => !current)}
+        >
+          <span>Пресеты</span>
+          <CaretDown
+            size={16}
+            weight="bold"
+            aria-hidden
+            className={`${styles.presetFoldCaret} ${
+              open ? "" : styles.presetFoldCaretClosed
+            }`}
+          />
+        </button>
+      </div>
+      {open ? (
+        <ul className={styles.presetList} aria-label="Пресеты стиля">
+          {presets.map((preset) => (
+            <li
+              key={preset.id}
+              className={`${styles.presetRow} ${
+                activePreset === preset.id ? styles.presetRowOn : ""
+              }`}
+            >
+              <PresetColorSwatch
+                color={preset.design.layers[0]?.color ?? "#ffffff"}
+                disabled={disabled}
+                onChange={(color) => onChangeColor(preset.id, color)}
+              />
+              <button
+                type="button"
+                className={styles.presetPick}
+                disabled={disabled || !canApply}
+                onClick={() => onApply(preset.design, preset.id)}
+              >
+                <span className={styles.presetName}>{preset.label}</span>
+              </button>
+              <button
+                type="button"
+                className={`${styles.iconBtn} ${styles.iconBtnDanger}`}
+                aria-label={`Удалить пресет «${preset.label}»`}
+                disabled={disabled}
+                onClick={() => onDelete({ id: preset.id, label: preset.label })}
+              >
+                <TrashIcon />
+              </button>
+            </li>
+          ))}
+          {!presets.length ? (
+            <li className={styles.hint}>Пресеты удалены</li>
+          ) : null}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+type ApplyScope = "all" | "one";
+
+type PendingApply =
+  | { type: "preset"; tab: FoldKey; design: CardDesign; id: string }
+  | {
+      type: "overlay";
+      overlay: PhotoGradient;
+      source: { width: number; height: number };
+    };
+
+function applyScopeCopy(pending: PendingApply) {
+  if (pending.type === "overlay") {
+    return {
+      title: "Куда применить подложку?",
+      body: "Поставить эту подложку на все кадры или только на выбранный.",
+      all: "Ко всем подложкам",
+      one: "К выбранной",
+    };
+  }
+  if (pending.tab === "layers") {
+    return {
+      title: "Куда применить стиль текста?",
+      body: "Поставить этот стиль на все тексты или только на выбранный слой.",
+      all: "Ко всем текстам",
+      one: "К выбранному",
+    };
+  }
+  if (pending.tab === "plaque") {
+    return {
+      title: "Куда применить стиль плашки?",
+      body: "Поставить этот стиль на все плашки или только на выбранную.",
+      all: "Ко всем плашкам",
+      one: "К выбранной",
+    };
+  }
+  return {
+    title: "Куда применить стиль?",
+    body: "Поставить этот стиль на все картинки или только на выбранную.",
+    all: "Ко всем картинкам",
+    one: "К выбранной",
+  };
+}
+
+function scaleOverlayToFrame(
+  overlay: PhotoGradient,
+  from: { width: number; height: number },
+  to: { width: number; height: number }
+): PhotoGradient {
+  const scaleX = to.width / (from.width || to.width);
+  const scaleY = to.height / (from.height || to.height);
+  return {
+    ...overlay,
+    width: overlay.width * scaleX,
+    height: overlay.height * scaleY,
+    yStart: overlay.yStart * scaleY,
+    yEnd: overlay.yEnd * scaleY,
+  };
+}
+
+function plaqueLookFromDesign(source: CardDesign): Partial<CardPlaque> {
+  const overlay = resolvePhotoGradient(source);
+  const layer = source.layers[0];
+  return {
+    color: layer?.background || overlay.color || "#111111",
+    opacity: Math.round((layer?.opacity ?? overlay.layerOpacity ?? 1) * 100),
+  };
+}
 
 function EditorPane({
   title,
@@ -703,7 +846,6 @@ export function DesignStep() {
   const [frameFormat, setFrameFormat] = useState<CropFormatOption>(
     isSlideshow ? STORIES_CROP_FORMAT : CROP_FORMATS[0]
   );
-  const [perCardFormat, setPerCardFormat] = useState(true);
   const [originals, setOriginals] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [editorTab, setEditorTab] = useState<FoldKey>(
@@ -719,9 +861,7 @@ export function DesignStep() {
   const [displayWidth, setDisplayWidth] = useState(0);
   const [activePreset, setActivePreset] = useState<string | null>(null);
   const [presets, setPresets] = useState(() => STYLE_PRESETS);
-  const [savedPreset, setSavedPreset] = useState<CardDesign | null>(
-    () => styleClipboard
-  );
+  const [pendingApply, setPendingApply] = useState<PendingApply | null>(null);
   const [presetToDelete, setPresetToDelete] = useState<{
     id: string;
     label: string;
@@ -735,6 +875,10 @@ export function DesignStep() {
     null
   );
   const [photoMenuId, setPhotoMenuId] = useState<string | null>(null);
+  const [photoMenuPos, setPhotoMenuPos] = useState<{ top: number; left: number } | null>(
+    null
+  );
+  const photoMenuRef = useRef<HTMLDivElement>(null);
   const [replaceLinkCardId, setReplaceLinkCardId] = useState<string | null>(null);
   const [replaceLink, setReplaceLink] = useState("");
   const [photoBusyId, setPhotoBusyId] = useState<string | null>(null);
@@ -761,6 +905,41 @@ export function DesignStep() {
     ensureGoogleFonts();
   }, []);
 
+  useLayoutEffect(() => {
+    if (!photoMenuId) {
+      setPhotoMenuPos(null);
+      return;
+    }
+
+    const place = () => {
+      const trigger = document.querySelector(
+        `[data-photo-menu="${photoMenuId}"] [data-photo-more]`
+      );
+      if (!(trigger instanceof HTMLElement)) return;
+      const rect = trigger.getBoundingClientRect();
+      const menu = photoMenuRef.current;
+      const width = menu?.offsetWidth ?? 220;
+      const height = menu?.offsetHeight ?? 0;
+      const left = Math.min(
+        Math.max(12, rect.right - width),
+        window.innerWidth - width - 12
+      );
+      const top =
+        rect.bottom + 8 + height > window.innerHeight - 12
+          ? Math.max(12, rect.top - height - 8)
+          : rect.bottom + 8;
+      setPhotoMenuPos({ top, left });
+    };
+
+    place();
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
+  }, [photoMenuId]);
+
   useEffect(() => {
     if (!photoMenuId) return;
 
@@ -769,6 +948,7 @@ export function DesignStep() {
       if (!target) return;
       const root = document.querySelector(`[data-photo-menu="${photoMenuId}"]`);
       if (root?.contains(target)) return;
+      if (photoMenuRef.current?.contains(target)) return;
       setPhotoMenuId(null);
     };
 
@@ -822,30 +1002,35 @@ export function DesignStep() {
   const applyVisualKind = (kind: VisualKind) => {
     setVisualKind(kind);
     setFrameFormat(cropForVisualKind(kind));
-    setPerCardFormat(true);
+  };
+
+  const formatSpec = (kind: VisualKind) =>
+    VISUAL_KINDS.find((item) => item.id === kind) ?? VISUAL_KINDS[0];
+
+  const makeVisualCard = (patch: Partial<Card> = {}): Card => {
+    const kind = patch.visualKind ?? visualKind;
+    const spec = formatSpec(kind);
+    return {
+      id: patch.id ?? `card-visual-${Date.now()}`,
+      shortText: patch.shortText ?? "",
+      copyright: patch.copyright ?? project?.defaultCopyright ?? "",
+      status: patch.status ?? "needs_edit",
+      imageUrl: patch.imageUrl,
+      visualKind: kind,
+      design:
+        patch.design ??
+        createCardDesignForFrame(patch.shortText ?? "", spec),
+    };
   };
 
   const addVisual = () => {
     if (disabled || cards.length >= MAX_CARDS_COUNT) return;
-    const spec =
-      VISUAL_KINDS.find((item) => item.id === visualKind) ?? VISUAL_KINDS[0];
-    const id = `card-visual-${Date.now()}`;
-    const card: Card = {
-      id,
-      shortText: "",
-      copyright: project?.defaultCopyright ?? "",
-      status: "needs_edit",
-      visualKind,
-      design: createCardDesign("", {
-        width: spec.width,
-        height: spec.height,
-      }),
-    };
+    const card = makeVisualCard();
     replaceCards([...cards, card]);
-    setSelectedId(id);
+    setSelectedId(card.id);
     setActiveIndex(0);
     applyVisualKind(visualKind);
-    photoFileCardId.current = id;
+    photoFileCardId.current = card.id;
     photoFileRef.current?.click();
   };
 
@@ -859,6 +1044,12 @@ export function DesignStep() {
   });
   const selected =
     cards.find((card) => card.id === selectedId) ?? cards[0];
+  const canvasSelected =
+    isMeme || isSlideshow || editorTab !== "format" || !selected
+      ? selected
+      : visualKindOf(selected) === visualKind
+        ? selected
+        : undefined;
   const hasPhoto = Boolean(selected?.imageUrl);
   const plaques = selected?.plaques ?? [];
   const activePlaque =
@@ -1140,7 +1331,7 @@ export function DesignStep() {
     const card = useWizardStore.getState().cards.find((item) => item.id === selectedId);
     if (!card || card.design) return;
     patchCards({
-      [card.id]: { design: createCardDesign(card.shortText, stageSize) },
+      [card.id]: { design: createCardDesignForFrame(card.shortText, stageSize) },
     });
   }, [patchCards, selectedId, stageSize]);
 
@@ -1234,24 +1425,11 @@ export function DesignStep() {
     });
   };
 
-  const saveStyle = () => {
-    if (!design) return;
-    const copy = JSON.parse(JSON.stringify(design)) as CardDesign;
-    styleClipboard = copy;
-    setSavedPreset(copy);
-    setActivePreset("saved");
-  };
-
   const confirmDeletePreset = () => {
     if (!presetToDelete) return;
-    if (presetToDelete.id === "saved") {
-      styleClipboard = null;
-      setSavedPreset(null);
-    } else {
-      setPresets((list) =>
-        list.filter((item) => item.id !== presetToDelete.id)
-      );
-    }
+    setPresets((list) =>
+      list.filter((item) => item.id !== presetToDelete.id)
+    );
     setActivePreset((current) =>
       current === presetToDelete.id ? null : current
     );
@@ -1269,6 +1447,7 @@ export function DesignStep() {
   };
 
   const applySourceToCards = (source: CardDesign, targets: Card[]) => {
+    if (!targets.length) return;
     const patches: Patches = Object.fromEntries(
       targets.map((card) => {
         const current = ensureCardDesign(card, stageSize);
@@ -1279,7 +1458,7 @@ export function DesignStep() {
           {
             design: {
               ...current,
-              overlay: source.overlay,
+              overlay: scaleOverlayToFrame(resolvePhotoGradient(source), source, current),
               globalLightAngle: source.globalLightAngle,
               layers: [
                 ...source.layers.map((item, index) =>
@@ -1300,64 +1479,255 @@ export function DesignStep() {
     patchCards(patches);
   };
 
-  const applyPreset = (source: CardDesign, id: string) => {
-    const targets = withPhoto.length ? withPhoto : cards;
+  const applyOverlayTo = (
+    overlay: PhotoGradient,
+    source: { width: number; height: number },
+    scope: ApplyScope
+  ) => {
+    const targets = scope === "one" ? (selected ? [selected] : []) : cards;
     if (!targets.length) return;
-    applySourceToCards(source, targets);
-    setActivePreset(id);
+    patchCards(
+      Object.fromEntries(
+        targets.map((card) => {
+          const current = ensureCardDesign(card, stageSize);
+          return [
+            card.id,
+            {
+              design: {
+                ...current,
+                overlay: scaleOverlayToFrame(overlay, source, current),
+              },
+              designDirty: true,
+            },
+          ];
+        })
+      )
+    );
+  };
+
+  const applyTextFrom = (source: CardDesign, scope: ApplyScope) => {
+    const sourceLayer = source.layers[0];
+    if (!sourceLayer) return;
+    if (scope === "one") {
+      if (!design) return;
+      const index = activeIndex ?? 0;
+      const own = design.layers[index];
+      if (!own) return;
+      const ratio = design.width / source.width;
+      commit({
+        ...design,
+        layers: design.layers.map((item, itemIndex) =>
+          itemIndex === index ? withStyleOf(item, sourceLayer, ratio) : item
+        ),
+      });
+      return;
+    }
+    patchCards(
+      Object.fromEntries(
+        cards.map((card) => {
+          const current = ensureCardDesign(card, stageSize);
+          const ratio = current.width / source.width;
+          const layers = current.layers.length
+            ? current.layers.map((item) => withStyleOf(item, sourceLayer, ratio))
+            : [
+                withStyleOf(
+                  createTextLayer(card.shortText || sourceLayer.text, current),
+                  sourceLayer,
+                  ratio
+                ),
+              ];
+          return [
+            card.id,
+            { design: { ...current, layers }, designDirty: true },
+          ];
+        })
+      )
+    );
+  };
+
+  const applyPlaqueFrom = (source: CardDesign, scope: ApplyScope) => {
+    const look = plaqueLookFromDesign(source);
+    if (scope === "one") {
+      if (!activePlaque || !selected) return;
+      patchPlaques(
+        plaques.map((item) =>
+          item.id === activePlaque.id ? { ...item, ...look } : item
+        )
+      );
+      return;
+    }
+    patchCards(
+      Object.fromEntries(
+        cards.map((card) => {
+          const list = card.plaques ?? [];
+          if (!list.length) {
+            return [card.id, {}];
+          }
+          return [
+            card.id,
+            {
+              plaques: list.map((item) => ({ ...item, ...look })),
+              designDirty: true,
+            },
+          ];
+        })
+      )
+    );
+  };
+
+  const runPendingApply = (pending: PendingApply, scope: ApplyScope) => {
+    if (pending.type === "overlay") {
+      applyOverlayTo(pending.overlay, pending.source, scope);
+      return;
+    }
+    setActivePreset(pending.id);
+    if (pending.tab === "layers") applyTextFrom(pending.design, scope);
+    else if (pending.tab === "plaque") applyPlaqueFrom(pending.design, scope);
+    else if (pending.tab === "gradient") {
+      applyOverlayTo(
+        resolvePhotoGradient(pending.design),
+        pending.design,
+        scope
+      );
+    } else {
+      const targets =
+        scope === "one"
+          ? selected
+            ? [selected]
+            : []
+          : withPhoto.length
+            ? withPhoto
+            : cards;
+      applySourceToCards(pending.design, targets);
+    }
+  };
+
+  const askOrApply = (pending: PendingApply, count: number) => {
+    if (count <= 1) {
+      runPendingApply(pending, "one");
+      return;
+    }
+    setPendingApply(pending);
+  };
+
+  const requestFormatKind = (kind: VisualKind) => {
+    applyVisualKind(kind);
+  };
+
+  const requestPreset = (source: CardDesign, id: string) => {
+    const pending: PendingApply = {
+      type: "preset",
+      tab: editorTab,
+      design: source,
+      id,
+    };
+    const count =
+      editorTab === "layers"
+        ? cards.reduce(
+            (sum, card) =>
+              sum + ensureCardDesign(card, stageSize).layers.length,
+            0
+          )
+        : editorTab === "plaque"
+          ? cards.reduce((sum, card) => sum + (card.plaques?.length ?? 0), 0)
+          : cards.length;
+    askOrApply(pending, count);
+  };
+
+  const requestOverlay = (next: PhotoGradient) => {
+    if (!design) return;
+    askOrApply(
+      {
+        type: "overlay",
+        overlay: next,
+        source: { width: design.width, height: design.height },
+      },
+      cards.length
+    );
   };
 
   const handleGeneratePhotos = async () => {
     if (disabled || busy) return;
     setBusy(true);
     await simulateTask(() => undefined, ["queued", "in_progress", "done"], 500);
-    const base =
-      cards.length > 0
-        ? cards
-        : getMockCards(format, project?.defaultCopyright ?? "");
-    replaceCards(buildGeneratedPhotos(base, contentId ?? "design", format));
-    setPerCardFormat(false);
+    const kind = isMeme || isSlideshow ? "stories" : visualKind;
+    const spec = formatSpec(kind);
+    const others = cards.filter((card) => visualKindOf(card) !== kind);
+    const own = cards.filter((card) => visualKindOf(card) === kind);
+    const seed =
+      own.length > 0
+        ? own
+        : [0, 1, 2].map((index) =>
+            makeVisualCard({ id: `card-visual-${Date.now()}-${index}` })
+          );
+    replaceCards([
+      ...others,
+      ...buildGeneratedPhotos(seed, contentId ?? "design", format, spec).map(
+        (card) => ({
+          ...card,
+          visualKind: kind,
+          design: createCardDesignForFrame(card.shortText, spec),
+        })
+      ),
+    ]);
+    applyVisualKind(kind);
     setBusy(false);
   };
 
   const applyPagePhoto = (imageUrl: string) => {
     if (disabled || isMeme) return;
+    const inKind = cards.filter((card) => visualKindOf(card) === visualKind);
     const target =
-      cards.find((card) => card.id === selectedId) ??
-      cards.find((card) => !card.imageUrl) ??
-      cards[0];
+      inKind.find((card) => card.id === selectedId) ??
+      inKind.find((card) => !card.imageUrl) ??
+      inKind[0];
     if (!target) {
-      const next = getMockCards(format, project?.defaultCopyright ?? "").map(
-        (card, index) => ({
-          ...card,
-          imageUrl: index === 0 ? imageUrl : card.imageUrl,
-          status: index === 0 ? ("ready" as const) : card.status,
-        })
-      );
-      replaceCards(next);
-      setSelectedId(next[0]?.id ?? "");
+      const spec = formatSpec(visualKind);
+      const card = makeVisualCard({
+        imageUrl,
+        status: "ready",
+        design: createCardDesignForFrame("", spec),
+      });
+      replaceCards([...cards, card]);
+      setSelectedId(card.id);
+      setActiveIndex(0);
       return;
     }
     setCardImage(target.id, imageUrl);
   };
 
   const setCardImage = (cardId: string, imageUrl: string, base: Card[] = cards) => {
-    const list =
-      base.length > 0
-        ? base
-        : getMockCards(format, project?.defaultCopyright ?? "");
-    const targetId = list.some((card) => card.id === cardId)
+    if (base.length === 0) {
+      applyPagePhoto(imageUrl);
+      return;
+    }
+    const inKind = base.filter((card) => visualKindOf(card) === visualKind);
+    const targetId = base.some((card) => card.id === cardId)
       ? cardId
-      : (list.find((card) => !card.imageUrl)?.id ?? list[0]?.id);
-    if (!targetId) return;
+      : (inKind.find((card) => !card.imageUrl)?.id ??
+        inKind[0]?.id ??
+        "");
+    if (!targetId) {
+      applyPagePhoto(imageUrl);
+      return;
+    }
+    const existing = base.find((card) => card.id === targetId);
+    const kind = existing ? visualKindOf(existing) : visualKind;
+    const spec = formatSpec(kind);
+    const current = ensureCardDesign(
+      existing ?? makeVisualCard({ id: targetId, visualKind: kind }),
+      spec
+    );
     replaceCards(
-      list.map((card) =>
+      base.map((card) =>
         card.id === targetId
           ? {
               ...card,
               imageUrl,
+              visualKind: kind,
               status: "ready",
               designDirty: true,
+              design: resizeCardDesign(current, spec),
               photoZoom: 1,
               photoOffsetX: 0,
               photoOffsetY: 0,
@@ -1389,26 +1759,40 @@ export function DesignStep() {
     setPhotoBusyId(targetId);
     setPhotoMenuId(null);
     await simulateTask(() => undefined, ["queued", "in_progress"], 400);
-    const { width, height } = photoSizeForFormat(format);
+    const kind = visualKindOf(
+      base.find((card) => card.id === targetId) ?? makeVisualCard({ id: targetId })
+    );
+    const spec = formatSpec(kind);
     setCardImage(
       targetId,
-      `https://picsum.photos/seed/${targetId}-${Date.now()}/${width}/${height}`,
+      `https://picsum.photos/seed/${targetId}-${Date.now()}/${spec.width}/${spec.height}`,
       base
     );
     setPhotoBusyId(null);
   };
 
   const openReplaceLink = (cardId?: string) => {
-    const base =
-      cards.length > 0
-        ? cards
-        : getMockCards(format, project?.defaultCopyright ?? "");
+    if (cards.length === 0) {
+      const card = makeVisualCard();
+      replaceCards([card]);
+      setSelectedId(card.id);
+      setReplaceLinkCardId(card.id);
+      setReplaceLink("");
+      return;
+    }
+    const inKind = cards.filter((item) => visualKindOf(item) === visualKind);
     const targetId =
-      (cardId && base.some((card) => card.id === cardId) ? cardId : "") ||
-      base.find((card) => !card.imageUrl)?.id ||
-      base[0]?.id;
-    if (!targetId) return;
-    if (cards.length === 0) replaceCards(base);
+      (cardId && cards.some((card) => card.id === cardId) ? cardId : "") ||
+      inKind.find((card) => !card.imageUrl)?.id ||
+      inKind[0]?.id;
+    if (!targetId) {
+      const card = makeVisualCard();
+      replaceCards([...cards, card]);
+      setSelectedId(card.id);
+      setReplaceLinkCardId(card.id);
+      setReplaceLink("");
+      return;
+    }
     setPhotoMenuId(null);
     setReplaceLinkCardId(targetId);
     setReplaceLink("");
@@ -1427,16 +1811,19 @@ export function DesignStep() {
   };
 
   const openReplaceFile = (cardId?: string) => {
-    const base =
-      cards.length > 0
-        ? cards
-        : getMockCards(format, project?.defaultCopyright ?? "");
+    if (cards.length === 0) {
+      addVisual();
+      return;
+    }
+    const inKind = cards.filter((item) => visualKindOf(item) === visualKind);
     const targetId =
-      (cardId && base.some((card) => card.id === cardId) ? cardId : "") ||
-      base.find((card) => !card.imageUrl)?.id ||
-      base[0]?.id;
-    if (!targetId) return;
-    if (cards.length === 0) replaceCards(base);
+      (cardId && cards.some((card) => card.id === cardId) ? cardId : "") ||
+      inKind.find((card) => !card.imageUrl)?.id ||
+      inKind[0]?.id;
+    if (!targetId) {
+      addVisual();
+      return;
+    }
     setPhotoMenuId(null);
     photoFileCardId.current = targetId;
     photoFileRef.current?.click();
@@ -1540,26 +1927,42 @@ export function DesignStep() {
 
   const keepFocus = (event: MouseEvent) => event.preventDefault();
 
-  const defaultFrame =
-    isMeme || isSlideshow
-      ? { width: 1080, height: 1920 }
-      : formatSize(frameFormat) ?? stageSize;
-  const selectedFrame = cardFrameSize(selected, defaultFrame);
-  const previewFrame = perCardFormat ? selectedFrame : defaultFrame;
+  const kindFrame = formatSpec(
+    isMeme || isSlideshow ? "stories" : visualKind
+  );
+  const previewFrame = { width: kindFrame.width, height: kindFrame.height };
   const frameAspect =
     previewFrame.width && previewFrame.height
       ? previewFrame.width / previewFrame.height
       : 1;
-  const isVerticalPreview = isMeme || isSlideshow || frameAspect < 0.85;
+  const isVerticalPreview = frameAspect < 0.85;
+  const isLandscapePreview = frameAspect > 1.15;
   const canUndoCard = Boolean(
     historyTick >= 0 && selected && (cardHistoryPast.current[selected.id]?.length ?? 0)
   );
   const canRedoCard = Boolean(
     historyTick >= 0 && selected && (cardHistoryFuture.current[selected.id]?.length ?? 0)
   );
+  const presetsPanel = (
+    <StylePresetsPanel
+      disabled={disabled}
+      canApply={
+        editorTab === "plaque"
+          ? plaques.length > 0
+          : editorTab === "layers"
+            ? Boolean(design?.layers.length || cards.length)
+            : Boolean(withPhoto.length || cards.length)
+      }
+      presets={presets}
+      activePreset={activePreset}
+      onApply={requestPreset}
+      onChangeColor={changePresetColor}
+      onDelete={setPresetToDelete}
+    />
+  );
 
   return (
-    <section className={wizardStyles.section} aria-label="Оформление">
+    <section className={`${wizardStyles.section} ${styles.workspace}`} aria-label="Оформление">
       <h2 className={styles.heading}>Оформление текста</h2>
       <p className={styles.subtitle}>
         {isMeme
@@ -1621,12 +2024,32 @@ export function DesignStep() {
       <div className={styles.layout}>
         <div
           className={`${styles.previewColumn} ${
-            isVerticalPreview ? styles.previewVertical : styles.previewSquare
+            isVerticalPreview
+              ? styles.previewVertical
+              : isLandscapePreview
+                ? styles.previewLandscape
+                : styles.previewSquare
+          } ${
+            isMeme
+              ? selected && design
+                ? ""
+                : styles.previewEmpty
+              : canvasSelected?.imageUrl && design
+                ? ""
+                : styles.previewEmpty
           }`}
-          style={{ "--frame-aspect": String(frameAspect) } as CSSProperties}
+          style={
+            {
+              "--frame-aspect": String(frameAspect),
+            } as CSSProperties
+          }
         >
           <div className={styles.stage}>
-            {(isMeme ? Boolean(selected && design) : Boolean(selected?.imageUrl && design)) ? (
+            <div className={styles.canvasStack}>
+            {(isMeme
+              ? Boolean(selected && design)
+              : Boolean(canvasSelected?.imageUrl && design)) ? (
+              <div className={styles.canvasWell}>
               <div
                 ref={canvasHostRef}
                 className={`${styles.canvasHost} ${
@@ -1881,7 +2304,9 @@ export function DesignStep() {
                   </span>
                 ) : null}
               </div>
+              </div>
             ) : (
+              <div className={styles.canvasWell}>
               <div
                 ref={canvasHostRef}
                 className={`${styles.canvasHost} ${styles.emptyStage}`}
@@ -1890,8 +2315,8 @@ export function DesignStep() {
                   ? "Нет ролика для оформления"
                   : "Нет фото — добавьте ссылку, файл или перегенерируйте кадр"}
               </div>
+              </div>
             )}
-          </div>
           <div className={styles.canvasBar}>
             <div className={styles.canvasBarGroup} role="group" aria-label="История правок">
               <button
@@ -1979,6 +2404,8 @@ export function DesignStep() {
               </div>
             </div>
           </div>
+            </div>
+          </div>
         </div>
 
           <aside className={styles.editorColumn} aria-label="Параметры оформления">
@@ -2018,7 +2445,8 @@ export function DesignStep() {
                     visualKind === kind.id ? styles.visualKindOn : ""
                   }`}
                   disabled={disabled}
-                  onClick={() => applyVisualKind(kind.id)}
+                  aria-label={`${kind.label}, ${kind.width} × ${kind.height}`}
+                  onClick={() => requestFormatKind(kind.id)}
                 >
                   {kind.label}
                   <span className={styles.visualKindCount}>{count}</span>
@@ -2026,7 +2454,15 @@ export function DesignStep() {
               );
             })}
           </div>
-          <ul className={styles.visualGrid} aria-label="Визуалы">
+          <ul
+            className={styles.visualGrid}
+            aria-label="Визуалы"
+            style={
+              {
+                "--visual-kind-aspect": String(frameAspect),
+              } as CSSProperties
+            }
+          >
             {cards
               .filter((card) => visualKindOf(card) === visualKind)
               .map((card, index) => (
@@ -2048,14 +2484,16 @@ export function DesignStep() {
                       applyVisualKind(visualKindOf(card));
                     }}
                   >
-                    <span
-                      className={styles.visualThumb}
-                      style={
-                        card.imageUrl
-                          ? { backgroundImage: `url(${card.imageUrl})` }
-                          : undefined
-                      }
-                    />
+                    <span className={styles.visualThumb}>
+                      <span
+                        className={styles.visualThumbFrame}
+                        style={
+                          card.imageUrl
+                            ? { backgroundImage: `url(${card.imageUrl})` }
+                            : undefined
+                        }
+                      />
+                    </span>
                     <span className={styles.visualMeta}>
                       <span className={styles.visualName}>
                         {String(index + 1).padStart(2, "0")} · Визуал
@@ -2065,6 +2503,7 @@ export function DesignStep() {
                   <button
                     type="button"
                     className={styles.photoMore}
+                    data-photo-more=""
                     aria-label={`Действия с фото ${index + 1}`}
                     aria-haspopup="menu"
                     aria-expanded={photoMenuId === card.id}
@@ -2081,34 +2520,6 @@ export function DesignStep() {
                   >
                     <DotsThree size={18} weight="bold" />
                   </button>
-                  {photoMenuId === card.id && (
-                    <div className={styles.photoMenu} role="menu">
-                      <button
-                        type="button"
-                        className={styles.photoMenuItem}
-                        role="menuitem"
-                        onClick={() => openReplaceLink(card.id)}
-                      >
-                        {card.imageUrl ? "Заменить по ссылке" : "Добавить ссылку"}
-                      </button>
-                      <button
-                        type="button"
-                        className={styles.photoMenuItem}
-                        role="menuitem"
-                        onClick={() => regenerateCardPhoto(card.id)}
-                      >
-                        Перегенерировать
-                      </button>
-                      <button
-                        type="button"
-                        className={styles.photoMenuItem}
-                        role="menuitem"
-                        onClick={() => openReplaceFile(card.id)}
-                      >
-                        Загрузить с компьютера
-                      </button>
-                    </div>
-                  )}
                 </li>
               ))}
             <li className={styles.visualItem}>
@@ -2118,8 +2529,10 @@ export function DesignStep() {
                 disabled={disabled || cards.length >= MAX_CARDS_COUNT}
                 onClick={addVisual}
               >
-                <span className={`${styles.visualThumb} ${styles.visualAddThumb}`}>
-                  <Plus size={22} weight="bold" aria-hidden />
+                <span className={styles.visualThumb}>
+                  <span className={`${styles.visualThumbFrame} ${styles.visualAddThumb}`}>
+                    <Plus size={22} weight="bold" aria-hidden />
+                  </span>
                 </span>
                 <span className={styles.visualMeta}>
                   <span className={styles.visualName}>Добавить визуал</span>
@@ -2127,6 +2540,48 @@ export function DesignStep() {
               </button>
             </li>
           </ul>
+          {photoMenuId
+            ? createPortal(
+                <div
+                  ref={photoMenuRef}
+                  className={styles.photoMenu}
+                  role="menu"
+                  style={
+                    photoMenuPos
+                      ? { top: photoMenuPos.top, left: photoMenuPos.left }
+                      : { visibility: "hidden" }
+                  }
+                >
+                  <button
+                    type="button"
+                    className={styles.photoMenuItem}
+                    role="menuitem"
+                    onClick={() => openReplaceLink(photoMenuId)}
+                  >
+                    {cards.find((card) => card.id === photoMenuId)?.imageUrl
+                      ? "Заменить по ссылке"
+                      : "Добавить ссылку"}
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.photoMenuItem}
+                    role="menuitem"
+                    onClick={() => regenerateCardPhoto(photoMenuId)}
+                  >
+                    Перегенерировать
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.photoMenuItem}
+                    role="menuitem"
+                    onClick={() => openReplaceFile(photoMenuId)}
+                  >
+                    Загрузить с компьютера
+                  </button>
+                </div>,
+                document.body
+              )
+            : null}
           {selected && originals[selected.id] ? (
             <button
               type="button"
@@ -2144,6 +2599,7 @@ export function DesignStep() {
               Вернуть фото
             </button>
           ) : null}
+          {presetsPanel}
           </EditorPane>
           )}
 
@@ -2494,99 +2950,13 @@ export function DesignStep() {
           ) : (
             <p className={styles.hint}>Сначала выберите текстовый слой</p>
           )}
-
-          <div className={styles.blockHead}>
-            <h4 className={styles.blockTitle}>Пресеты</h4>
-            <Button
-              type="button"
-              variant="secondary"
-              size="small"
-              disabled={disabled || !design}
-              onClick={saveStyle}
-            >
-              Сохранить стиль
-            </Button>
-          </div>
-            <ul className={styles.presetList} aria-label="Пресеты стиля">
-              {presets.map((preset) => (
-                  <li
-                    key={preset.id}
-                    className={`${styles.presetRow} ${
-                      activePreset === preset.id ? styles.presetRowOn : ""
-                    }`}
-                  >
-                    <PresetColorSwatch
-                      color={preset.design.layers[0]?.color ?? "#ffffff"}
-                      disabled={disabled}
-                      onChange={(color) => changePresetColor(preset.id, color)}
-                    />
-                    <button
-                      type="button"
-                      className={styles.presetPick}
-                      disabled={disabled || (!withPhoto.length && !cards.length)}
-                      onClick={() => applyPreset(preset.design, preset.id)}
-                    >
-                      <span className={styles.presetName}>{preset.label}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className={`${styles.iconBtn} ${styles.iconBtnDanger}`}
-                      aria-label={`Удалить пресет «${preset.label}»`}
-                      disabled={disabled}
-                      onClick={() =>
-                        setPresetToDelete({ id: preset.id, label: preset.label })
-                      }
-                    >
-                      <TrashIcon />
-                    </button>
-                  </li>
-              ))}
-              {!presets.length && !savedPreset ? (
-                <li className={styles.hint}>Пресеты удалены — сохраните свой стиль</li>
-              ) : null}
-              {savedPreset ? (
-                <li
-                  className={`${styles.presetRow} ${
-                    activePreset === "saved" ? styles.presetRowOn : ""
-                  }`}
-                >
-                  <PresetColorSwatch
-                    color={savedPreset.layers[0]?.color ?? "#ffffff"}
-                    disabled={disabled}
-                    onChange={(color) => {
-                      const next = withLayerColor(savedPreset, color);
-                      styleClipboard = next;
-                      setSavedPreset(next);
-                    }}
-                  />
-                  <button
-                    type="button"
-                    className={styles.presetPick}
-                    disabled={disabled}
-                    onClick={() => applyPreset(savedPreset, "saved")}
-                  >
-                    <span className={styles.presetName}>Мой стиль</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={`${styles.iconBtn} ${styles.iconBtnDanger}`}
-                    aria-label="Удалить пресет «Мой стиль»"
-                    disabled={disabled}
-                    onClick={() =>
-                      setPresetToDelete({ id: "saved", label: "Мой стиль" })
-                    }
-                  >
-                    <TrashIcon />
-                  </button>
-                </li>
-              ) : null}
-            </ul>
           </>
           ) : (
             <p className={styles.hint}>
               Сначала добавьте фото во вкладке Формат.
             </p>
           )}
+          {presetsPanel}
           </EditorPane>
           )}
 
@@ -2726,6 +3096,7 @@ export function DesignStep() {
                 </Button>
               </div>
             ) : null}
+          {presetsPanel}
           </EditorPane>
           )}
 
@@ -2749,12 +3120,13 @@ export function DesignStep() {
                     disabled={disabled || !design}
                     onClick={() => {
                       if (!design) return;
+                      const current = resolvePhotoGradient(design);
                       if (option.value === null) {
-                        changeOverlay({ enabled: false });
+                        requestOverlay({ ...current, enabled: false });
                         return;
                       }
                       const preset = photoGradientForPlacement(option.value);
-                      changeOverlay({
+                      requestOverlay({
                         ...preset,
                         color: overlay?.color ?? preset.color,
                         topOpacity: overlay?.topOpacity ?? preset.topOpacity,
@@ -2877,6 +3249,7 @@ export function DesignStep() {
               Сначала добавьте фото во вкладке Формат.
             </p>
           )}
+          {presetsPanel}
           </EditorPane>
           )}
           </div>
@@ -2935,6 +3308,40 @@ export function DesignStep() {
           placeholder="https://"
           onChange={(event) => setReplaceLink(event.target.value)}
         />
+      </Modal>
+
+      <Modal
+        title={pendingApply ? applyScopeCopy(pendingApply).title : "Куда применить?"}
+        open={Boolean(pendingApply)}
+        onClose={() => setPendingApply(null)}
+        closeButton
+        footer={
+          pendingApply ? (
+            <>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  const pending = pendingApply;
+                  setPendingApply(null);
+                  runPendingApply(pending, "one");
+                }}
+              >
+                {applyScopeCopy(pendingApply).one}
+              </Button>
+              <Button
+                onClick={() => {
+                  const pending = pendingApply;
+                  setPendingApply(null);
+                  runPendingApply(pending, "all");
+                }}
+              >
+                {applyScopeCopy(pendingApply).all}
+              </Button>
+            </>
+          ) : null
+        }
+      >
+        <p>{pendingApply ? applyScopeCopy(pendingApply).body : ""}</p>
       </Modal>
 
       <Modal

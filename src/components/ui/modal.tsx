@@ -9,9 +9,17 @@ interface ModalProps {
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
+  closeButton?: boolean;
 }
 
-export function Modal({ title, open, onClose, children, footer }: ModalProps) {
+export function Modal({
+  title,
+  open,
+  onClose,
+  children,
+  footer,
+  closeButton = false,
+}: ModalProps) {
   useEffect(() => {
     if (!open) return;
     const handler = (e: KeyboardEvent) => {
@@ -26,7 +34,27 @@ export function Modal({ title, open, onClose, children, footer }: ModalProps) {
   return (
     <div className={styles.overlay} onClick={onClose} role="dialog" aria-modal="true">
       <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
-        <h2 className={styles.title}>{title}</h2>
+        <div className={styles.header}>
+          <h2 className={styles.title}>{title}</h2>
+          {closeButton ? (
+            <button
+              type="button"
+              className={styles.close}
+              aria-label="Закрыть"
+              onClick={onClose}
+            >
+              <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>
+                <path
+                  d="M3.2 3.2l9.6 9.6M12.8 3.2l-9.6 9.6"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </button>
+          ) : null}
+        </div>
         {children}
         {footer && <div className={styles.footer}>{footer}</div>}
       </div>

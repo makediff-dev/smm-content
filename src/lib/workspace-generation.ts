@@ -89,10 +89,11 @@ export function photoSizeForFormat(format?: ContentFormat): { width: number; hei
 export function buildGeneratedPhotos(
   cards: Card[],
   seed: string,
-  format?: ContentFormat
+  format?: ContentFormat,
+  size?: { width: number; height: number }
 ): Card[] {
   const stamp = Date.now();
-  const { width, height } = photoSizeForFormat(format);
+  const { width, height } = size ?? photoSizeForFormat(format);
   return cards.map((card, index) => ({
     ...card,
     imageUrl: `https://picsum.photos/seed/${seed}-${card.id}-${stamp}-${index}/${width}/${height}`,

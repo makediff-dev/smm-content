@@ -123,6 +123,16 @@ export function createCardDesign(
   };
 }
 
+export function createCardDesignForFrame(
+  text: string,
+  frame: { width: number; height: number }
+): CardDesign {
+  return resizeCardDesign(
+    createCardDesign(text, { width: DESIGN_WIDTH, height: DESIGN_WIDTH }),
+    frame
+  );
+}
+
 export function resizeCardDesign(
   design: CardDesign,
   frame: { width: number; height: number }
@@ -157,7 +167,7 @@ export function resizeCardDesign(
 
 export function ensureCardDesign(card: Card, photo?: { width: number; height: number }): CardDesign {
   if (!card.design) {
-    return createCardDesign(
+    return createCardDesignForFrame(
       card.shortText,
       photo ?? { width: DESIGN_WIDTH, height: DESIGN_WIDTH }
     );

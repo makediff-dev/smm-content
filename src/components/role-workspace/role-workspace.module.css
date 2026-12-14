@@ -1,7 +1,9 @@
 .page {
   display: flex;
+  flex: 1 1 0;
   flex-direction: column;
   gap: 16px;
+  min-height: 0;
   container-type: inline-size;
   container-name: role-workspace;
 }
@@ -53,18 +55,42 @@
 
 .layout {
   display: grid;
+  flex: 1 1 auto;
   grid-template-columns: minmax(0, 1fr) clamp(280px, 22cqi, 340px);
+  grid-template-rows: minmax(min-content, 1fr);
   gap: 16px;
-  align-items: start;
+  align-items: stretch;
+  min-height: 0;
 }
 
 .previewCard {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
+}
+
+.previewCard > * {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+@media (min-width: 1200px) {
+  .previewCard {
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+  }
+
+  .previewCard > * {
+    flex: 1 1 auto;
+  }
 }
 
 .sideColumn {
   display: flex;
   flex-direction: column;
+  align-self: start;
   gap: 16px;
   min-width: 0;
 }
@@ -1286,6 +1312,13 @@
   display: flex;
   flex-direction: column;
   gap: 32px;
+  min-height: 0;
+}
+
+@media (min-width: 1200px) {
+  .legacyTools {
+    flex: 1 1 0;
+  }
 }
 
 .legacyTools :global(.section:last-child) {
@@ -1295,7 +1328,13 @@
 @container role-workspace (max-width: 980px) {
   .layout {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
     min-width: 0;
+    height: auto;
+  }
+
+  .previewCard {
+    height: auto;
   }
 
   .sideColumn {
@@ -1417,7 +1456,13 @@
 @media (max-width: 1199px) {
   .layout {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
     min-width: 0;
+    height: auto;
+  }
+
+  .previewCard {
+    height: auto;
   }
 
   .sideColumn {
