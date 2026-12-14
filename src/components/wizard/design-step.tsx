@@ -32,6 +32,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { Select } from "@/components/ui/select";
+import { MemeDesignerStage } from "@/components/role-workspace/meme-designer-stage";
 import { DesignCropModal } from "@/components/wizard/design-crop-modal";
 import { useWizardStepDisabled } from "@/components/wizard/wizard-step-context";
 import {
@@ -848,15 +849,11 @@ export function DesignStep() {
   );
   const [originals, setOriginals] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
-  const [editorTab, setEditorTab] = useState<FoldKey>(
-    isMeme ? "layers" : "format"
-  );
+  const [editorTab, setEditorTab] = useState<FoldKey>("format");
   const [visualKind, setVisualKind] = useState<VisualKind>(
-    isSlideshow ? "stories" : "post"
+    isMeme || isSlideshow ? "stories" : "post"
   );
-  const visibleTabs = isMeme
-    ? EDITOR_TABS.filter((tab) => tab.key !== "format")
-    : EDITOR_TABS;
+  const visibleTabs = EDITOR_TABS;
   const [stageSize, setStageSize] = useState({ width: 1080, height: 1080 });
   const [displayWidth, setDisplayWidth] = useState(0);
   const [activePreset, setActivePreset] = useState<string | null>(null);
@@ -1940,9 +1937,7 @@ export function DesignStep() {
 
   const keepFocus = (event: MouseEvent) => event.preventDefault();
 
-  const kindFrame = formatSpec(
-    isMeme || isSlideshow ? "stories" : visualKind
-  );
+  const kindFrame = formatSpec(isMeme || isSlideshow ? "stories" : visualKind);
   const previewFrame = { width: kindFrame.width, height: kindFrame.height };
   const frameAspect =
     previewFrame.width && previewFrame.height
@@ -2441,6 +2436,15 @@ export function DesignStep() {
           </EditorTabList>
 
           <div className={styles.editorScroll}>
+          {isMeme && editorTab === "format" && (
+            <EditorPane title="Формат">
+              {contentId ? (
+                <MemeDesignerStage contentId={contentId} canEdit={!disabled} />
+              ) : (
+                <p className={styles.hint}>Нет ролика — откройте задачу из очереди.</p>
+              )}
+            </EditorPane>
+          )}
           {!isMeme && editorTab === "format" && (
           <EditorPane title="Формат">
           <div className={styles.visualKinds} role="tablist" aria-label="Тип визуала">

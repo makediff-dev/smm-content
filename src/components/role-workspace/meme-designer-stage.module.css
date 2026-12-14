@@ -1,13 +1,22 @@
 .stack {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
 }
 
-@media (max-width: 720px) {
-  .stack {
-    grid-template-columns: minmax(0, 1fr);
-  }
+.headAction {
+  min-height: 32px;
+  padding: 4px 8px;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  box-shadow: none;
+}
+
+.head .headAction:hover:not(:disabled) {
+  background: transparent;
+  color: var(--accent);
 }
 
 .player {

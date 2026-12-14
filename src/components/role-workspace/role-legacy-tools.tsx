@@ -6,7 +6,6 @@ import { StepText } from "@/components/wizard/step-text";
 import { DesignStep } from "@/components/wizard/design-step";
 import { EditorCards } from "@/components/wizard/editor-cards";
 import { VideoStep } from "@/components/wizard/video-step";
-import { MemeDesignerStage } from "@/components/role-workspace/meme-designer-stage";
 import { StepResult } from "@/components/wizard/step-result";
 import { WizardStepProvider } from "@/components/wizard/wizard-step-context";
 import { formatUsesCards, type ContentFormat, type WorkflowStage } from "@/types";
@@ -44,9 +43,6 @@ export function RoleLegacyTools({
         {stage === "copywriter" && copywriterCards && <EditorCards />}
 
         {stage === "designer" && showCards && <DesignStep />}
-        {stage === "designer" && format === "video_meme" && (
-          <MemeDesignerStage contentId={contentId} canEdit={canOperate} />
-        )}
 
         {stage === "video_editor" && canOperate && <VideoStep />}
         {stage === "video_editor" && !canOperate && (

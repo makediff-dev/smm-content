@@ -1,13 +1,16 @@
 "use client";
 
 import { useRef } from "react";
-import { Eye, EyeSlash, MusicNotes, Trash, UploadSimple } from "@phosphor-icons/react";
+import { Eye, EyeSlash, MusicNotes, Trash, UploadSimple, VideoCamera } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { useAuthStore } from "@/stores/auth-store";
 import { useProjectsStore } from "@/stores/projects-store";
+import { useWizardStore } from "@/stores/content-wizard-store";
 import { generateId } from "@/lib/simulate-generation";
 import type { MemeAsset, MemeMusicTrack } from "@/types";
 import styles from "./meme-designer-stage.module.css";
+
+const VIDEO_MEME_FILE_ACCEPT = ".mp4,.mov,.webm,.mkv";
 
 interface MemeDesignerStageProps {
   contentId: string;
@@ -21,6 +24,10 @@ export function MemeDesignerStage({ contentId, canEdit }: MemeDesignerStageProps
   const addActionLog = useProjectsStore((s) => s.addActionLog);
   const fileRef = useRef<HTMLInputElement>(null);
   const musicRef = useRef<HTMLInputElement>(null);
+  const videoRef = useRef<HTMLInputElement>(null);
+  const setField = useWizardStore((s) => s.setField);
+  const sourceUrl = useWizardStore((s) => s.sourceUrl);
+  const sourceFileName = useWizardStore((s) => s.sourceFileName);
 
   if (!content) return null;
 
@@ -53,15 +60,66 @@ export function MemeDesignerStage({ contentId, canEdit }: MemeDesignerStageProps
     log(`Добавлены файлы: ${Array.from(files).map((file) => file.name).join(", ")}`);
   };
 
+  const setVideo = (file: File) => {
+    const url = URL.createObjectURL(file);
+    setField("sourceUrl", url);
+    setField("sourceType", "file");
+    setField("sourceFileName", file.name);
+    setField("sourceUseFile", true);
+    updateContentUnit(contentId, {
+      sourceUrl: url,
+      sourceType: "file",
+      sourceFileName: file.name,
+    });
+    log(`Видео: ${file.name}`);
+  };
+
+  const clipLabel = sourceFileName.trim() || sourceUrl.trim();
+
   return (
     <div className={styles.stack}>
+      <section className={styles.block} aria-label="Видео">
+        <div className={styles.head}>
+          <h2 className={styles.title}>Видео</h2>
+          <Button
+            type="button"
+            variant="ghost"
+            size="small"
+            className={styles.headAction}
+            disabled={!canEdit}
+            onClick={() => videoRef.current?.click()}
+          >
+            <VideoCamera size={16} weight="bold" />
+            Загрузить
+          </Button>
+          <input
+            ref={videoRef}
+            type="file"
+            accept={VIDEO_MEME_FILE_ACCEPT}
+            className={styles.hidden}
+            disabled={!canEdit}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (!canEdit || !file) return;
+              setVideo(file);
+            }}
+          />
+        </div>
+        {clipLabel ? (
+          <p className={styles.rowName}>{sourceFileName.trim() || clipLabel}</p>
+        ) : (
+          <p className={styles.hint}>Нет ролика — загрузите MP4, MOV, WEBM или MKV</p>
+        )}
+      </section>
       <section className={styles.block} aria-label="Другие файлы">
         <div className={styles.head}>
           <h2 className={styles.title}>Другие файлы</h2>
           <Button
             type="button"
-            variant="secondary"
+            variant="ghost"
             size="small"
+            className={styles.headAction}
             disabled={!canEdit}
             onClick={() => fileRef.current?.click()}
           >
@@ -130,8 +188,9 @@ export function MemeDesignerStage({ contentId, canEdit }: MemeDesignerStageProps
           <h2 className={styles.title}>Музыка</h2>
           <Button
             type="button"
-            variant="secondary"
+            variant="ghost"
             size="small"
+            className={styles.headAction}
             disabled={!canEdit}
             onClick={() => musicRef.current?.click()}
           >
