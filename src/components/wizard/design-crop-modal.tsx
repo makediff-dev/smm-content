@@ -3,248 +3,392 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
+import type { VisualKind } from "@/types";
 import styles from "./design-step.module.css";
 
 type Rect = { x: number; y: number; width: number; height: number };
 
-interface DesignCropModalProps {
-  imageUrl: string;
-  aspect?: number;
-  outputSize?: { width: number; height: number };
-  onCancel: () => void;
-  onApply: (url: string, size: { width: number; height: number }) => void;
+export interface CropFormatTarget {
+  id: VisualKind;
+  width: number;
+  height: number;
 }
 
-const MIN = 16;
+interface DesignCropModalProps {
+  imageUrl: string;
+  formats: CropFormatTarget[];
+  stepCaption?: string;
+  onCancel: () => void;
+  onApply: (results: { kind: VisualKind; url: string; size: { width: number; height: number } }[]) => void;
+}
 
-const clamp = (value: number, max: number) => Math.min(Math.max(value, 0), max);
+const MIN_FRAME = 72;
+const PAD = 0;
 
-const centeredRect = (imageWidth: number, imageHeight: number, aspect: number): Rect => {
-  let width = imageWidth;
+const clamp = (value: number, min: number, max: number) =>
+  Math.min(Math.max(value, min), max);
+
+function coverSize(boxW: number, boxH: number, imageW: number, imageH: number) {
+  const boxRatio = boxW / boxH;
+  const imageRatio = imageW / imageH;
+  if (imageRatio > boxRatio) {
+    const height = boxH;
+    const width = height * imageRatio;
+    return { width, height };
+  }
+  const width = boxW;
+  const height = width / imageRatio;
+  return { width, height };
+}
+
+function coverDraw(
+  context: CanvasRenderingContext2D,
+  image: HTMLImageElement,
+  width: number,
+  height: number
+) {
+  const imageRatio = image.naturalWidth / image.naturalHeight;
+  const canvasRatio = width / height;
+  let dw = width;
+  let dh = height;
+  let dx = 0;
+  let dy = 0;
+  if (imageRatio > canvasRatio) {
+    dh = height;
+    dw = dh * imageRatio;
+    dx = (width - dw) / 2;
+  } else {
+    dw = width;
+    dh = dw / imageRatio;
+    dy = (height - dh) / 2;
+  }
+  context.drawImage(image, dx, dy, dw, dh);
+}
+
+function renderFilled(
+  image: HTMLImageElement,
+  frame: Rect,
+  photo: Rect,
+  output: { width: number; height: number }
+) {
+  const canvas = document.createElement("canvas");
+  canvas.width = output.width;
+  canvas.height = output.height;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("canvas");
+  const sx = output.width / frame.width;
+  const sy = output.height / frame.height;
+  context.fillStyle = "#cfcfd4";
+  context.fillRect(0, 0, output.width, output.height);
+  context.filter = "blur(48px) saturate(1.05)";
+  coverDraw(context, image, output.width, output.height);
+  context.filter = "none";
+  context.drawImage(
+    image,
+    (photo.x - frame.x) * sx,
+    (photo.y - frame.y) * sy,
+    photo.width * sx,
+    photo.height * sy
+  );
+  return canvas.toDataURL("image/jpeg", 0.92);
+}
+
+function centeredFrame(stageW: number, stageH: number, aspect: number): Rect {
+  const maxW = Math.max(120, stageW - PAD * 2);
+  const maxH = Math.max(120, stageH - PAD * 2);
+  let width = maxW;
   let height = width / aspect;
-  if (height > imageHeight) {
-    height = imageHeight;
+  if (height > maxH) {
+    height = maxH;
     width = height * aspect;
   }
   return {
-    x: (imageWidth - width) / 2,
-    y: (imageHeight - height) / 2,
+    x: (stageW - width) / 2,
+    y: (stageH - height) / 2,
     width,
     height,
   };
-};
+}
+
+function photoInFrame(frame: Rect, imageW: number, imageH: number, zoom: number): Rect {
+  const fit = coverSize(frame.width, frame.height, imageW, imageH);
+  const width = fit.width * (zoom / 100);
+  const height = fit.height * (zoom / 100);
+  return {
+    x: frame.x + (frame.width - width) / 2,
+    y: frame.y + (frame.height - height) / 2,
+    width,
+    height,
+  };
+}
 
 export function DesignCropModal({
   imageUrl,
-  aspect,
-  outputSize,
+  formats,
+  stepCaption,
   onCancel,
   onApply,
 }: DesignCropModalProps) {
+  const primary = formats[0];
+  const aspect = primary ? primary.width / primary.height : 1;
+  const stageRef = useRef<HTMLDivElement>(null);
   const imageRef = useRef<HTMLImageElement>(null);
-  const action = useRef<{ mode: "move" | "resize"; grabX: number; grabY: number } | null>(
-    null
-  );
-  const [size, setSize] = useState<{ width: number; height: number } | null>(null);
-  const [rect, setRect] = useState<Rect | null>(null);
+  const drag = useRef<{
+    mode: "photo" | "frame" | "resize";
+    x: number;
+    y: number;
+    start: Rect;
+  } | null>(null);
+  const [stage, setStage] = useState({ width: 640, height: 360 });
+  const [natural, setNatural] = useState<{ width: number; height: number } | null>(null);
+  const [frame, setFrame] = useState<Rect | null>(null);
+  const [photo, setPhoto] = useState<Rect | null>(null);
+  const [zoom, setZoom] = useState(100);
+  const [mode, setMode] = useState<"photo" | "frame">("photo");
   const [saving, setSaving] = useState(false);
 
-  const toImagePoint = (event: ReactPointerEvent<HTMLElement>) => {
-    const bounds = imageRef.current!.getBoundingClientRect();
-    const scale = imageRef.current!.naturalWidth / bounds.width;
+  useEffect(() => {
+    const node = stageRef.current;
+    if (!node) return;
+    const read = () => {
+      const next = {
+        width: Math.max(320, node.clientWidth),
+        height: Math.max(240, node.clientHeight),
+      };
+      setStage(next);
+    };
+    read();
+    const observer = new ResizeObserver(read);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!natural) return;
+    const nextFrame = centeredFrame(stage.width, stage.height, aspect);
+    setFrame(nextFrame);
+    setPhoto(photoInFrame(nextFrame, natural.width, natural.height, zoom));
+  }, [natural, stage.width, stage.height, aspect]);
+
+  const applyZoom = (nextZoom: number) => {
+    if (!frame || !natural || !photo) return;
+    const clamped = clamp(nextZoom, 40, 220);
+    setZoom(clamped);
+    const fit = coverSize(frame.width, frame.height, natural.width, natural.height);
+    const width = fit.width * (clamped / 100);
+    const height = fit.height * (clamped / 100);
+    const cx = photo.x + photo.width / 2;
+    const cy = photo.y + photo.height / 2;
+    setPhoto({
+      x: cx - width / 2,
+      y: cy - height / 2,
+      width,
+      height,
+    });
+  };
+
+  const pointInStage = (event: ReactPointerEvent<HTMLElement>) => {
+    const bounds = stageRef.current!.getBoundingClientRect();
     return {
-      x: clamp(event.clientX - bounds.left, bounds.width) * scale,
-      y: clamp(event.clientY - bounds.top, bounds.height) * scale,
+      x: event.clientX - bounds.left,
+      y: event.clientY - bounds.top,
     };
   };
 
-  useEffect(() => {
-    const image = imageRef.current;
-    if (image?.complete && image.naturalWidth) {
-      setSize({ width: image.naturalWidth, height: image.naturalHeight });
-    }
-  }, [imageUrl]);
-
-  useEffect(() => {
-    if (!size) return;
-    setRect(aspect ? centeredRect(size.width, size.height, aspect) : {
-      x: size.width * 0.1,
-      y: size.height * 0.1,
-      width: size.width * 0.8,
-      height: size.height * 0.8,
-    });
-  }, [size, aspect]);
-
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (!rect || !size) return;
+    if (!frame || !photo) return;
     event.currentTarget.setPointerCapture(event.pointerId);
-    const point = toImagePoint(event);
-    const handle = Math.min(rect.width, rect.height) * 0.2;
-    const onCorner =
-      point.x >= rect.x + rect.width - handle &&
-      point.y >= rect.y + rect.height - handle;
-    if (onCorner) {
-      action.current = { mode: "resize", grabX: 0, grabY: 0 };
+    const point = pointInStage(event);
+    const handle = 18;
+    const onHandle =
+      point.x >= frame.x + frame.width - handle &&
+      point.y >= frame.y + frame.height - handle &&
+      point.x <= frame.x + frame.width + 8 &&
+      point.y <= frame.y + frame.height + 8;
+    if (mode === "frame" && onHandle) {
+      drag.current = { mode: "resize", x: point.x, y: point.y, start: frame };
       return;
     }
-    action.current = {
-      mode: "move",
-      grabX: point.x - rect.x,
-      grabY: point.y - rect.y,
+    drag.current = {
+      mode,
+      x: point.x,
+      y: point.y,
+      start: mode === "photo" ? photo : frame,
     };
   };
 
   const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const current = action.current;
-    if (!current || !rect || !size) return;
-    const point = toImagePoint(event);
-    if (current.mode === "move") {
-      setRect({
-        ...rect,
-        x: clamp(point.x - current.grabX, size.width - rect.width),
-        y: clamp(point.y - current.grabY, size.height - rect.height),
+    const current = drag.current;
+    if (!current || !frame || !photo) return;
+    const point = pointInStage(event);
+    const dx = point.x - current.x;
+    const dy = point.y - current.y;
+    if (current.mode === "photo") {
+      setPhoto({ ...photo, x: current.start.x + dx, y: current.start.y + dy });
+      return;
+    }
+    if (current.mode === "frame") {
+      setFrame({
+        ...frame,
+        x: clamp(current.start.x + dx, 8, stage.width - frame.width - 8),
+        y: clamp(current.start.y + dy, 8, stage.height - frame.height - 8),
       });
       return;
     }
-    let width = Math.min(Math.max(MIN, point.x - rect.x), size.width - rect.x);
-    let height = aspect
-      ? width / aspect
-      : Math.min(Math.max(MIN, point.y - rect.y), size.height - rect.y);
-    if (aspect && height > size.height - rect.y) {
-      height = size.height - rect.y;
+    let width = Math.max(MIN_FRAME, current.start.width + dx);
+    let height = width / aspect;
+    if (current.start.x + width > stage.width - 8) {
+      width = stage.width - 8 - current.start.x;
+      height = width / aspect;
+    }
+    if (current.start.y + height > stage.height - 8) {
+      height = stage.height - 8 - current.start.y;
       width = height * aspect;
     }
-    setRect({ ...rect, width, height });
+    setFrame({ ...frame, width, height });
   };
 
   const apply = async () => {
     const image = imageRef.current;
-    if (!image || !rect) return;
+    if (!image || !frame || !photo || !primary) return;
     setSaving(true);
     try {
-      const canvas = document.createElement("canvas");
-      canvas.width = outputSize ? outputSize.width : Math.round(rect.width);
-      canvas.height = outputSize ? outputSize.height : Math.round(rect.height);
-      const context = canvas.getContext("2d");
-      if (!context) throw new Error("canvas");
-      context.drawImage(
-        image,
-        rect.x,
-        rect.y,
-        rect.width,
-        rect.height,
-        0,
-        0,
-        canvas.width,
-        canvas.height
-      );
-      const url = canvas.toDataURL("image/jpeg", 0.92);
-      onApply(url, { width: canvas.width, height: canvas.height });
-    } catch {
-      onApply(imageUrl, outputSize ?? {
-        width: image.naturalWidth || 1080,
-        height: image.naturalHeight || 1080,
+      const results = formats.map((format, index) => {
+        const useFrame = index === 0 ? frame : centeredFrame(stage.width, stage.height, format.width / format.height);
+        const usePhoto =
+          index === 0 && natural
+            ? photo
+            : natural
+              ? photoInFrame(useFrame, natural.width, natural.height, zoom)
+              : photo;
+        const url = renderFilled(image, useFrame, usePhoto, {
+          width: format.width,
+          height: format.height,
+        });
+        return {
+          kind: format.id,
+          url,
+          size: { width: format.width, height: format.height },
+        };
       });
+      onApply(results);
+    } catch {
+      onApply(
+        formats.map((format) => ({
+          kind: format.id,
+          url: imageUrl,
+          size: { width: format.width, height: format.height },
+        }))
+      );
     } finally {
       setSaving(false);
     }
   };
 
-  const display = imageRef.current;
-  const scale = display && size ? display.clientWidth / size.width : 1;
-
   return (
     <Modal
       title="Обрезать фотографию"
       open
+      wide
       onClose={onCancel}
       footer={
         <>
           <Button type="button" variant="ghost" onClick={onCancel}>
             Отмена
           </Button>
-          <Button type="button" onClick={() => apply()} disabled={!rect || saving}>
-            {saving ? "Сохраняем…" : "Применить"}
+          <Button type="button" onClick={() => apply()} disabled={!frame || !photo || saving}>
+            {saving ? "Дорисовываем…" : "Применить"}
           </Button>
         </>
       }
     >
+      <p className={styles.cropLead}>
+        {stepCaption ? `${stepCaption}. ` : ""}
+        Перетащите фото внутри рамки. За правый нижний угол рамки можно изменить её размер.
+      </p>
+      <div className={styles.cropModes} role="tablist" aria-label="Режим правки">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === "photo"}
+          className={`${styles.cropMode} ${mode === "photo" ? styles.cropModeOn : ""}`}
+          onClick={() => setMode("photo")}
+        >
+          Двигать фото
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === "frame"}
+          className={`${styles.cropMode} ${mode === "frame" ? styles.cropModeOn : ""}`}
+          onClick={() => setMode("frame")}
+        >
+          Двигать рамку
+        </button>
+      </div>
       <div
-        className={styles.cropWrap}
+        ref={stageRef}
+        className={styles.cropStage}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={() => {
-          action.current = null;
+          drag.current = null;
         }}
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           ref={imageRef}
-          className={styles.cropImage}
+          className={styles.cropPhoto}
           src={imageUrl}
           alt=""
+          draggable={false}
+          crossOrigin="anonymous"
+          style={
+            photo
+              ? {
+                  left: photo.x,
+                  top: photo.y,
+                  width: photo.width,
+                  height: photo.height,
+                }
+              : undefined
+          }
           onLoad={(event) => {
             const next = event.currentTarget;
-            setSize({
+            setNatural({
               width: next.naturalWidth || 1080,
               height: next.naturalHeight || 1080,
             });
           }}
         />
-        {rect && size && (
-          <>
-            <span
-              className={styles.cropDim}
-              style={{
-                top: 0,
-                left: 0,
-                width: "100%",
-                height: rect.y * scale,
-              }}
-            />
-            <span
-              className={styles.cropDim}
-              style={{
-                top: (rect.y + rect.height) * scale,
-                left: 0,
-                width: "100%",
-                bottom: 0,
-              }}
-            />
-            <span
-              className={styles.cropDim}
-              style={{
-                top: rect.y * scale,
-                left: 0,
-                width: rect.x * scale,
-                height: rect.height * scale,
-              }}
-            />
-            <span
-              className={styles.cropDim}
-              style={{
-                top: rect.y * scale,
-                left: (rect.x + rect.width) * scale,
-                right: 0,
-                height: rect.height * scale,
-              }}
-            />
-            <span
-              className={styles.cropRect}
-              style={{
-                left: rect.x * scale,
-                top: rect.y * scale,
-                width: rect.width * scale,
-                height: rect.height * scale,
-              }}
-            >
-              <span className={styles.cropHandle} />
-            </span>
-          </>
-        )}
+        {frame ? (
+          <span
+            className={styles.cropFrame}
+            style={{
+              left: frame.x,
+              top: frame.y,
+              width: frame.width,
+              height: frame.height,
+            }}
+          >
+            <span className={styles.cropHandle} />
+          </span>
+        ) : null}
       </div>
+      <label className={styles.cropZoom}>
+        <span>Масштаб фото</span>
+        <input
+          type="range"
+          min={40}
+          max={220}
+          value={zoom}
+          onChange={(event) => applyZoom(Number(event.target.value))}
+        />
+        <span className={styles.cropZoomValue}>{Math.round(zoom)}%</span>
+      </label>
       <p className={styles.cropHint}>
-        Выделите область перетаскиванием — остальное обрежется
+        По кнопке «Применить» ИИ дорисует только пустые поля внутри рамки. Результат появится
+        отдельным вариантом.
       </p>
     </Modal>
   );

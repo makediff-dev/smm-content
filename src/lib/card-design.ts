@@ -6,6 +6,7 @@ import type {
   GradientPlacement,
   PhotoGradient,
   PlaqueCornerId,
+  PlaquePoint,
   TextLayer,
   TextShadow,
 } from "@/types";
@@ -26,24 +27,92 @@ export const DEFAULT_PLAQUE_CORNERS: CardPlaque["corners"] = {
   bl: { x: 18, y: 80 },
 };
 
+export function isPlaqueCornerId(id: string): id is PlaqueCornerId {
+  return id === "tl" || id === "tr" || id === "br" || id === "bl";
+}
+
+export function pointsFromCorners(
+  corners: CardPlaque["corners"]
+): PlaquePoint[] {
+  return PLAQUE_CORNERS.map((corner) => ({
+    id: corner.id,
+    x: corners[corner.id].x,
+    y: corners[corner.id].y,
+  }));
+}
+
+export function cornersFromPoints(
+  points: PlaquePoint[]
+): CardPlaque["corners"] {
+  const corners = {
+    tl: { ...DEFAULT_PLAQUE_CORNERS.tl },
+    tr: { ...DEFAULT_PLAQUE_CORNERS.tr },
+    br: { ...DEFAULT_PLAQUE_CORNERS.br },
+    bl: { ...DEFAULT_PLAQUE_CORNERS.bl },
+  };
+  for (const point of points) {
+    if (isPlaqueCornerId(point.id)) {
+      corners[point.id] = { x: point.x, y: point.y };
+    }
+  }
+  return corners;
+}
+
+export function pointsOfPlaque(plaque: CardPlaque): PlaquePoint[] {
+  if (plaque.points) return plaque.points;
+  return pointsFromCorners(plaque.corners);
+}
+
+export function plaquePolygonClip(plaque: CardPlaque): string | null {
+  const points = pointsOfPlaque(plaque);
+  if (points.length < 3) return null;
+  return `polygon(${points.map((point) => `${point.x}% ${point.y}%`).join(", ")})`;
+}
+
+export function selectedPlaquePointId(plaque: CardPlaque): string {
+  const points = pointsOfPlaque(plaque);
+  if (plaque.selectedPointId && points.some((point) => point.id === plaque.selectedPointId)) {
+    return plaque.selectedPointId;
+  }
+  if (points.some((point) => point.id === plaque.selectedCorner)) {
+    return plaque.selectedCorner;
+  }
+  return points[0]?.id ?? "bl";
+}
+
+export function plaquePointLabel(point: PlaquePoint, index: number): string {
+  return PLAQUE_CORNERS.find((corner) => corner.id === point.id)?.label ?? String(index + 1);
+}
+
+export function withPlaquePoints(
+  points: PlaquePoint[],
+  selectedPointId?: string
+): Pick<CardPlaque, "points" | "corners" | "selectedCorner" | "selectedPointId"> {
+  const selected =
+    selectedPointId && points.some((point) => point.id === selectedPointId)
+      ? selectedPointId
+      : points[0]?.id;
+  return {
+    points,
+    corners: cornersFromPoints(points),
+    selectedPointId: selected,
+    selectedCorner: selected && isPlaqueCornerId(selected) ? selected : "bl",
+  };
+}
+
 export function createDefaultPlaque(
   index = 1,
-  source?: { imageUrl?: string; fileName?: string }
+  source?: { imageUrl?: string; fileName?: string },
+  shape?: PlaquePoint[]
 ): CardPlaque {
   const fileName = source?.fileName?.trim();
+  const points = shape ?? pointsFromCorners(DEFAULT_PLAQUE_CORNERS);
   return {
     id: `plaque-${Date.now()}-${index}`,
     label: fileName ? fileName.replace(/\.[^.]+$/, "") : `Плашка ${index}`,
     color: "#111111",
     imageUrl: source?.imageUrl,
     fileName,
-    corners: {
-      tl: { ...DEFAULT_PLAQUE_CORNERS.tl },
-      tr: { ...DEFAULT_PLAQUE_CORNERS.tr },
-      br: { ...DEFAULT_PLAQUE_CORNERS.br },
-      bl: { ...DEFAULT_PLAQUE_CORNERS.bl },
-    },
-    selectedCorner: "bl",
     eraserSize: 20,
     hardness: 60,
     strength: 100,
@@ -53,11 +122,78 @@ export function createDefaultPlaque(
     blur: 0.5,
     opacity: 100,
     trimMode: "off",
+    ...withPlaquePoints(points, points[points.length - 1]?.id),
   };
 }
 
+export interface PlaqueAsset {
+  id: string;
+  label: string;
+  imageUrl: string;
+  fileName?: string;
+  width?: number;
+  height?: number;
+}
+
+export const PLAQUE_LIBRARY: PlaqueAsset[] = [
+  {
+    id: "plaque-asset-square",
+    label: "Квадратная",
+    imageUrl: "https://picsum.photos/seed/plaque-square/800/470",
+    width: 800,
+    height: 470,
+  },
+  {
+    id: "plaque-asset-wide",
+    label: "Широкая",
+    imageUrl: "https://picsum.photos/seed/plaque-wide/1080/280",
+    width: 1080,
+    height: 280,
+  },
+];
+
+export const PLAQUE_STARTERS: { label: string; points: PlaquePoint[] }[] = [
+  {
+    label: "Снизу",
+    points: [
+      { id: "tl", x: 10, y: 72 },
+      { id: "tr", x: 90, y: 72 },
+      { id: "br", x: 90, y: 90 },
+      { id: "bl", x: 10, y: 90 },
+    ],
+  },
+  {
+    label: "Сверху",
+    points: [
+      { id: "tl", x: 10, y: 8 },
+      { id: "tr", x: 90, y: 8 },
+      { id: "br", x: 90, y: 24 },
+      { id: "bl", x: 10, y: 24 },
+    ],
+  },
+  {
+    label: "Угол",
+    points: [
+      { id: "tl", x: 58, y: 70 },
+      { id: "tr", x: 94, y: 70 },
+      { id: "br", x: 94, y: 92 },
+      { id: "bl", x: 58, y: 92 },
+    ],
+  },
+];
+
+export function createStarterPlaques(cardId: string): CardPlaque[] {
+  return PLAQUE_STARTERS.map((preset, index) => ({
+    ...createDefaultPlaque(index + 1, undefined, preset.points),
+    id: `plaque-${cardId}-${index + 1}`,
+    label: preset.label,
+  }));
+}
+
 export function plaqueCornersCross(plaque: CardPlaque): boolean {
-  const { tl, tr, br, bl } = plaque.corners;
+  const points = pointsOfPlaque(plaque);
+  if (points.length !== 4) return false;
+  const { tl, tr, br, bl } = cornersFromPoints(points);
   return tl.x >= tr.x || bl.x >= br.x || tl.y >= bl.y || tr.y >= br.y;
 }
 

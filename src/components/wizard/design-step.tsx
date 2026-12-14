@@ -39,7 +39,14 @@ import {
   createCardDesignForFrame,
   createDefaultPlaque,
   createTextLayer,
+  plaquePointLabel,
+  plaquePolygonClip,
   PLAQUE_CORNERS,
+  PLAQUE_LIBRARY,
+  pointsOfPlaque,
+  type PlaqueAsset,
+  selectedPlaquePointId,
+  withPlaquePoints,
   DEFAULT_PHOTO_GRADIENT,
   DEFAULT_TEXT_SHADOW,
   DESIGN_FONTS,
@@ -54,12 +61,12 @@ import {
   withStyleOf,
 } from "@/lib/card-design";
 import { ensureGoogleFonts } from "@/lib/design-fonts";
-import { getMockCards } from "@/lib/mock-wizard-data";
+import { getMockCards, getMockExtractionData } from "@/lib/mock-wizard-data";
 import { simulateTask } from "@/lib/simulate-generation";
 import {
   buildGeneratedPhotos,
+  extractedPagePhotoUrls,
   pagePhotosFromSource,
-  photoSizeForFormat,
 } from "@/lib/workspace-generation";
 import { useProjectsStore } from "@/stores/projects-store";
 import { useWizardStore } from "@/stores/content-wizard-store";
@@ -68,7 +75,6 @@ import {
   type Card,
   type CardDesign,
   type CardPlaque,
-  type PlaqueCornerId,
   type VisualKind,
   type GradientPlacement,
   type PhotoGradient,
@@ -837,13 +843,14 @@ export function DesignStep() {
   );
   const isMeme = format === "video_meme";
   const isSlideshow = format === "slideshow";
-  const cropFormats: readonly CropFormatOption[] = isSlideshow
-    ? [STORIES_CROP_FORMAT]
-    : CROP_FORMATS;
 
   const [selectedId, setSelectedId] = useState("");
   const [activeIndex, setActiveIndex] = useState<number | null>(0);
-  const [cropFormat, setCropFormat] = useState<CropFormatOption | null>(null);
+  const [freeEdit, setFreeEdit] = useState<{
+    imageUrl: string;
+    kinds: VisualKind[];
+    index: number;
+  } | null>(null);
   const [frameFormat, setFrameFormat] = useState<CropFormatOption>(
     isSlideshow ? STORIES_CROP_FORMAT : CROP_FORMATS[0]
   );
@@ -883,10 +890,17 @@ export function DesignStep() {
   } | null>(null);
   const pagePhotoMenuRef = useRef<HTMLDivElement>(null);
   const [replaceLinkCardId, setReplaceLinkCardId] = useState<string | null>(null);
+  const [replaceLinkOpen, setReplaceLinkOpen] = useState(false);
+  const [replaceLinkKind, setReplaceLinkKind] = useState<"page" | "photo">("photo");
   const [replaceLink, setReplaceLink] = useState("");
   const [photoBusyId, setPhotoBusyId] = useState<string | null>(null);
   const [selectedPlaqueId, setSelectedPlaqueId] = useState<string | null>(null);
-  const plaqueDrag = useRef<PlaqueCornerId | null>(null);
+  const [placingPlaque, setPlacingPlaque] = useState(false);
+  const [plaqueAssets, setPlaqueAssets] = useState<PlaqueAsset[]>(PLAQUE_LIBRARY);
+  const [selectedAssetId, setSelectedAssetId] = useState<string>(
+    PLAQUE_LIBRARY[0]?.id ?? ""
+  );
+  const plaqueDrag = useRef<{ plaqueId: string; pointId: string } | null>(null);
   const skipCardHistory = useRef(false);
   const cardHistoryPast = useRef<Record<string, string[]>>({});
   const cardHistoryFuture = useRef<Record<string, string[]>>({});
@@ -1118,6 +1132,12 @@ export function DesignStep() {
   const plaques = selected?.plaques ?? [];
   const activePlaque =
     plaques.find((item) => item.id === selectedPlaqueId) ?? plaques[0];
+  const selectedAsset =
+    plaqueAssets.find((item) => item.id === selectedAssetId) ?? plaqueAssets[0];
+  const plaqueSelectOptions = plaqueAssets.map((item) => ({
+    value: item.id,
+    label: item.label,
+  }));
 
   const patchPlaques = (next: CardPlaque[]) => {
     if (!selected) return;
@@ -1130,20 +1150,44 @@ export function DesignStep() {
     });
   };
 
-  const patchActivePlaque = (patch: Partial<CardPlaque>) => {
-    if (!activePlaque || !selected) return;
+  const patchPlaque = (plaqueId: string, patch: Partial<CardPlaque>) => {
+    if (!selected) return;
     patchPlaques(
-      plaques.map((item) =>
-        item.id === activePlaque.id ? { ...item, ...patch } : item
-      )
+      plaques.map((item) => (item.id === plaqueId ? { ...item, ...patch } : item))
     );
   };
 
-  const addPlaque = (source?: { imageUrl?: string; fileName?: string }) => {
-    if (!selected || disabled) return;
-    const next = createDefaultPlaque(plaques.length + 1, source);
+  const patchActivePlaque = (patch: Partial<CardPlaque>) => {
+    if (!activePlaque) return;
+    patchPlaque(activePlaque.id, patch);
+  };
+
+  const addPlaqueAsset = (asset: Omit<PlaqueAsset, "id"> & { id?: string }) => {
+    const next: PlaqueAsset = {
+      id: asset.id ?? `plaque-asset-${Date.now()}`,
+      label: asset.label,
+      imageUrl: asset.imageUrl,
+      fileName: asset.fileName,
+      width: asset.width,
+      height: asset.height,
+    };
+    setPlaqueAssets((current) => [...current, next]);
+    setSelectedAssetId(next.id);
+  };
+
+  const startCustomPlaque = () => {
+    if (!selected || disabled || !selectedAsset?.imageUrl) return;
+    const next = {
+      ...createDefaultPlaque(
+        plaques.length + 1,
+        { imageUrl: selectedAsset.imageUrl, fileName: selectedAsset.fileName },
+        []
+      ),
+      label: selectedAsset.label,
+    };
     patchPlaques([...plaques, next]);
     setSelectedPlaqueId(next.id);
+    setPlacingPlaque(true);
   };
 
   const generatePlaque = async () => {
@@ -1152,9 +1196,12 @@ export function DesignStep() {
     await simulateTask(() => undefined, ["queued", "in_progress", "done"], 400);
     const spec = formatSpec(isMeme || isSlideshow ? "stories" : visualKind);
     const height = Math.max(160, Math.round(spec.height * 0.22));
-    addPlaque({
+    addPlaqueAsset({
+      label: "Сгенерированная",
       imageUrl: `https://picsum.photos/seed/plaque-${selected.id}-${Date.now()}/${spec.width}/${height}`,
       fileName: "generated.png",
+      width: spec.width,
+      height,
     });
     setBusy(false);
   };
@@ -1167,37 +1214,33 @@ export function DesignStep() {
 
   const handlePlaqueFile = (list: FileList | null) => {
     const file = list?.[0];
-    const mode = plaqueFileMode.current;
     plaqueFileMode.current = "add";
     if (plaqueFileRef.current) plaqueFileRef.current.value = "";
     if (!file || !selected || disabled) return;
-    const replaceId = mode === "replace" ? activePlaque?.id : null;
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result !== "string") return;
       const imageUrl = reader.result;
-      const label = file.name.replace(/\.[^.]+$/, "");
-      if (replaceId) {
-        const current = useWizardStore.getState().cards.find((card) => card.id === selected.id);
-        const list = current?.plaques ?? plaques;
-        patchPlaques(
-          list.map((item) =>
-            item.id === replaceId
-              ? { ...item, imageUrl, fileName: file.name, label: label || item.label }
-              : item
-          )
-        );
-        return;
-      }
-      addPlaque({ imageUrl, fileName: file.name });
+      const probe = new Image();
+      probe.onload = () => {
+        addPlaqueAsset({
+          label: file.name.replace(/\.[^.]+$/, "") || "Загруженная",
+          imageUrl,
+          fileName: file.name,
+          width: probe.naturalWidth || undefined,
+          height: probe.naturalHeight || undefined,
+        });
+      };
+      probe.onerror = () => {
+        addPlaqueAsset({
+          label: file.name.replace(/\.[^.]+$/, "") || "Загруженная",
+          imageUrl,
+          fileName: file.name,
+        });
+      };
+      probe.src = imageUrl;
     };
     reader.readAsDataURL(file);
-  };
-
-  const removePlaque = (id: string) => {
-    const next = plaques.filter((item) => item.id !== id);
-    patchPlaques(next);
-    setSelectedPlaqueId(next[0]?.id ?? null);
   };
 
   const matchPlaqueLight = () => {
@@ -1773,40 +1816,26 @@ export function DesignStep() {
     setCardImage(target.id, imageUrl);
   };
 
-  const addPagePhotoToKinds = (imageUrl: string, kinds: VisualKind[]) => {
-    if (disabled || isMeme || kinds.length === 0) return;
+  const openFreeEdit = (imageUrl: string, kinds: VisualKind[]) => {
+    if (disabled || isMeme || !imageUrl || kinds.length === 0) return;
+    setPhotoMenuId(null);
+    setPagePhotoMenuKey(null);
+    setFreeEdit({ imageUrl, kinds, index: 0 });
+  };
+
+  const addPagePhotoToKinds = (
+    items: { kind: VisualKind; imageUrl: string }[]
+  ) => {
+    if (disabled || isMeme || items.length === 0) return;
     let next = cards;
     let lastId = selectedId;
-    for (const kind of kinds) {
-      const spec = formatSpec(kind);
-      const empty = next.find(
-        (card) => visualKindOf(card) === kind && !card.imageUrl
-      );
-      if (empty) {
-        const current = ensureCardDesign(empty, spec);
-        next = next.map((card) =>
-          card.id === empty.id
-            ? {
-                ...card,
-                imageUrl,
-                visualKind: kind,
-                status: "ready",
-                designDirty: true,
-                design: resizeCardDesign(current, spec),
-                photoZoom: 1,
-                photoOffsetX: 0,
-                photoOffsetY: 0,
-              }
-            : card
-        );
-        lastId = empty.id;
-        continue;
-      }
-      if (next.length >= MAX_CARDS_COUNT) continue;
+    for (const item of items) {
+      if (next.length >= MAX_CARDS_COUNT) break;
+      const spec = formatSpec(item.kind);
       const card = makeVisualCard({
-        id: `card-visual-${Date.now()}-${kind}`,
-        imageUrl,
-        visualKind: kind,
+        id: `card-visual-${Date.now()}-${item.kind}`,
+        imageUrl: item.imageUrl,
+        visualKind: item.kind,
         status: "ready",
         design: createCardDesignForFrame("", spec),
       });
@@ -1818,8 +1847,7 @@ export function DesignStep() {
       setSelectedId(lastId);
       setActiveIndex(0);
     }
-    applyVisualKind(kinds[kinds.length - 1]);
-    setPagePhotoMenuKey(null);
+    applyVisualKind(items[items.length - 1].kind);
   };
 
   const setCardImage = (cardId: string, imageUrl: string, base: Card[] = cards) => {
@@ -1897,13 +1925,28 @@ export function DesignStep() {
     setPhotoBusyId(null);
   };
 
+  const closeReplaceLink = () => {
+    setReplaceLinkOpen(false);
+    setReplaceLinkCardId(null);
+    setReplaceLink("");
+  };
+
   const openReplaceLink = (cardId?: string) => {
+    setPhotoMenuId(null);
+    setReplaceLink("");
+    if (!cardId) {
+      setReplaceLinkKind("page");
+      setReplaceLinkCardId(null);
+      setReplaceLinkOpen(true);
+      return;
+    }
+    setReplaceLinkKind("photo");
     if (cards.length === 0) {
       const card = makeVisualCard();
       replaceCards([card]);
       setSelectedId(card.id);
       setReplaceLinkCardId(card.id);
-      setReplaceLink("");
+      setReplaceLinkOpen(true);
       return;
     }
     const inKind = cards.filter((item) => visualKindOf(item) === visualKind);
@@ -1916,24 +1959,57 @@ export function DesignStep() {
       replaceCards([...cards, card]);
       setSelectedId(card.id);
       setReplaceLinkCardId(card.id);
-      setReplaceLink("");
+      setReplaceLinkOpen(true);
       return;
     }
-    setPhotoMenuId(null);
     setReplaceLinkCardId(targetId);
-    setReplaceLink("");
+    setReplaceLinkOpen(true);
   };
 
-  const confirmReplaceLink = () => {
+  const confirmReplaceLink = async () => {
     const url = replaceLink.trim();
-    if (!replaceLinkCardId || !/^https?:\/\//i.test(url)) return;
+    if (!/^https?:\/\//i.test(url) || busy) return;
+    if (replaceLinkKind === "page") {
+      setBusy(true);
+      await simulateTask(() => undefined, ["queued", "in_progress"], 500);
+      const mock = getMockExtractionData(format);
+      const seeds =
+        mock.images.length > 0 ? mock.images : ["img-a", "img-b", "img-c", "img-d"];
+      const images = extractedPagePhotoUrls(seeds, contentId || url, format);
+      setField("sourceUrl", url);
+      setField("sourceType", "url");
+      setField("sourceUseLink", true);
+      setField("extractedImages", images);
+      setField("extractedTitle", mock.title);
+      setField("extractedText", mock.text);
+      setField("isExtracted", true);
+      if (contentId) {
+        updateContentUnit(contentId, {
+          sourceUrl: url,
+          sourceType: "url",
+          extractedImages: images,
+          extractedTitle: mock.title,
+          extractedText: mock.text,
+        });
+      }
+      setBusy(false);
+      closeReplaceLink();
+      return;
+    }
     const base =
       cards.length > 0
         ? cards
         : getMockCards(format, project?.defaultCopyright ?? "");
-    setCardImage(replaceLinkCardId, url, base);
-    setReplaceLinkCardId(null);
-    setReplaceLink("");
+    let targetId = replaceLinkCardId;
+    if (!targetId || !base.some((card) => card.id === targetId)) {
+      const card = makeVisualCard();
+      replaceCards([...base, card]);
+      setSelectedId(card.id);
+      setCardImage(card.id, url, [...base, card]);
+    } else {
+      setCardImage(targetId, url, base);
+    }
+    closeReplaceLink();
   };
 
   const openReplaceFile = (cardId?: string) => {
@@ -1992,7 +2068,10 @@ export function DesignStep() {
 
   const moveDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
     const corner = plaqueDrag.current;
-    if (corner && activePlaque) {
+    const draggingPlaque = corner
+      ? plaques.find((item) => item.id === corner.plaqueId)
+      : undefined;
+    if (corner && draggingPlaque) {
       const bounds = event.currentTarget.getBoundingClientRect();
       const x = Math.min(
         100,
@@ -2002,12 +2081,12 @@ export function DesignStep() {
         100,
         Math.max(0, ((event.clientY - bounds.top) / bounds.height) * 100)
       );
-      patchActivePlaque({
-        corners: {
-          ...activePlaque.corners,
-          [corner]: { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 },
-        },
-      });
+      const next = pointsOfPlaque(draggingPlaque).map((point) =>
+        point.id === corner.pointId
+          ? { ...point, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 }
+          : point
+      );
+      patchPlaque(draggingPlaque.id, withPlaquePoints(next, corner.pointId));
       return;
     }
     const current = drag.current;
@@ -2037,6 +2116,37 @@ export function DesignStep() {
   };
 
   const startPhotoPan = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (
+      placingPlaque &&
+      editorTab === "plaque" &&
+      !disabled &&
+      selected &&
+      activePlaque
+    ) {
+      if ((event.target as HTMLElement).closest("button")) return;
+      event.preventDefault();
+      const bounds = event.currentTarget.getBoundingClientRect();
+      const x =
+        Math.round(
+          Math.min(
+            100,
+            Math.max(0, ((event.clientX - bounds.left) / bounds.width) * 100)
+          ) * 10
+        ) / 10;
+      const y =
+        Math.round(
+          Math.min(
+            100,
+            Math.max(0, ((event.clientY - bounds.top) / bounds.height) * 100)
+          ) * 10
+        ) / 10;
+      const points = pointsOfPlaque(activePlaque);
+      const id = PLAQUE_CORNERS[points.length]?.id ?? `p-${Date.now()}`;
+      const nextPoints = [...points, { id, x, y }];
+      patchActivePlaque(withPlaquePoints(nextPoints, id));
+      if (nextPoints.length >= 4) setPlacingPlaque(false);
+      return;
+    }
     if (disabled || isMeme || !selected) return;
     if ((event.target as HTMLElement).closest("button")) return;
     const zoom = selected.photoZoom ?? 1;
@@ -2184,10 +2294,7 @@ export function DesignStep() {
                     className={styles.photoMenuItem}
                     role="menuitem"
                     onClick={() =>
-                      addPagePhotoToKinds(
-                        pagePhotos[Number(pagePhotoMenuKey)],
-                        ["post"]
-                      )
+                      openFreeEdit(pagePhotos[Number(pagePhotoMenuKey)], ["post"])
                     }
                   >
                     В посты
@@ -2197,10 +2304,9 @@ export function DesignStep() {
                     className={styles.photoMenuItem}
                     role="menuitem"
                     onClick={() =>
-                      addPagePhotoToKinds(
-                        pagePhotos[Number(pagePhotoMenuKey)],
-                        ["telegram"]
-                      )
+                      openFreeEdit(pagePhotos[Number(pagePhotoMenuKey)], [
+                        "telegram",
+                      ])
                     }
                   >
                     В ТГ
@@ -2210,10 +2316,9 @@ export function DesignStep() {
                     className={styles.photoMenuItem}
                     role="menuitem"
                     onClick={() =>
-                      addPagePhotoToKinds(
-                        pagePhotos[Number(pagePhotoMenuKey)],
-                        ["stories"]
-                      )
+                      openFreeEdit(pagePhotos[Number(pagePhotoMenuKey)], [
+                        "stories",
+                      ])
                     }
                   >
                     В сторис
@@ -2223,7 +2328,7 @@ export function DesignStep() {
                     className={styles.photoMenuItem}
                     role="menuitem"
                     onClick={() =>
-                      addPagePhotoToKinds(pagePhotos[Number(pagePhotoMenuKey)], [
+                      openFreeEdit(pagePhotos[Number(pagePhotoMenuKey)], [
                         "post",
                         "telegram",
                         "stories",
@@ -2271,7 +2376,9 @@ export function DesignStep() {
               <div
                 ref={canvasHostRef}
                 className={`${styles.canvasHost} ${
-                  !isMeme && (photoMoveOn || (selected?.photoZoom ?? 1) > 1)
+                  placingPlaque && editorTab === "plaque"
+                    ? styles.canvasPlacePlaque
+                    : !isMeme && (photoMoveOn || (selected?.photoZoom ?? 1) > 1)
                     ? styles.canvasPannable
                     : styles.canvasZoomable
                 }`}
@@ -2337,66 +2444,76 @@ export function DesignStep() {
                     style={photoGradientStyle(overlay)}
                   />
                 )}
-                {plaques.map((plaque) => {
-                  const { tl, tr, br, bl } = plaque.corners;
-                  const points = `${tl.x}% ${tl.y}%, ${tr.x}% ${tr.y}%, ${br.x}% ${br.y}%, ${bl.x}% ${bl.y}%`;
-                  const trimHole =
-                    plaque.trimMode === "erase"
-                      ? Math.max(8, plaque.eraserSize / 2)
-                      : 0;
-                  return (
-                    <span
-                      key={plaque.id}
-                      className={styles.plaqueShape}
-                      style={{
-                        clipPath: `polygon(${points})`,
-                        background: plaque.imageUrl ? undefined : plaque.color,
-                        opacity: plaque.opacity / 100,
-                        filter: `blur(${plaque.blur}px) brightness(${plaque.brightness / 100}) hue-rotate(${plaque.tint}deg)`,
-                        boxShadow:
-                          plaque.trimMode === "erase"
-                            ? `inset 0 0 ${trimHole}px rgba(255,255,255,${plaque.lighting / 200})`
-                            : undefined,
-                      }}
-                    >
-                      {plaque.imageUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          className={styles.plaqueImg}
-                          src={plaque.imageUrl}
-                          alt=""
-                        />
-                      ) : null}
-                    </span>
-                  );
-                })}
-                {editorTab === "plaque" &&
-                  activePlaque &&
-                  PLAQUE_CORNERS.map((corner) => {
-                    const point = activePlaque.corners[corner.id];
+                {activePlaque
+                  ? (() => {
+                      const plaque = activePlaque;
+                      const clipPath = plaquePolygonClip(plaque);
+                      if (!clipPath) return null;
+                      const trimHole =
+                        plaque.trimMode === "erase"
+                          ? Math.max(8, plaque.eraserSize / 2)
+                          : 0;
+                      return (
+                        <span
+                          key={plaque.id}
+                          className={styles.plaqueShape}
+                          style={{
+                            clipPath,
+                            background: plaque.imageUrl ? undefined : plaque.color,
+                            opacity: plaque.opacity / 100,
+                            filter: `blur(${plaque.blur}px) brightness(${plaque.brightness / 100}) hue-rotate(${plaque.tint}deg)`,
+                            boxShadow:
+                              plaque.trimMode === "erase"
+                                ? `inset 0 0 ${trimHole}px rgba(255,255,255,${plaque.lighting / 200})`
+                                : undefined,
+                          }}
+                        >
+                          {plaque.imageUrl ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              className={styles.plaqueImg}
+                              src={plaque.imageUrl}
+                              alt=""
+                            />
+                          ) : null}
+                        </span>
+                      );
+                    })()
+                  : null}
+                {activePlaque &&
+                  pointsOfPlaque(activePlaque).map((point, index) => {
+                    const selected = selectedPlaquePointId(activePlaque) === point.id;
                     return (
                       <button
-                        key={corner.id}
+                        key={point.id}
                         type="button"
                         className={`${styles.plaqueHandle} ${
-                          activePlaque.selectedCorner === corner.id
-                            ? styles.plaqueHandleOn
-                            : ""
+                          selected ? styles.plaqueHandleOn : ""
                         }`}
                         style={{ left: `${point.x}%`, top: `${point.y}%` }}
-                        aria-label={corner.label}
+                        aria-label={plaquePointLabel(point, index)}
                         disabled={disabled}
                         onPointerDown={(event) => {
                           event.preventDefault();
                           event.stopPropagation();
                           event.currentTarget.setPointerCapture(event.pointerId);
-                          plaqueDrag.current = corner.id;
-                          patchActivePlaque({ selectedCorner: corner.id });
+                          plaqueDrag.current = {
+                            plaqueId: activePlaque.id,
+                            pointId: point.id,
+                          };
+                          patchActivePlaque(
+                            withPlaquePoints(pointsOfPlaque(activePlaque), point.id)
+                          );
                         }}
                         onPointerMove={(event) => {
-                          if (plaqueDrag.current !== corner.id) return;
+                          if (
+                            plaqueDrag.current?.plaqueId !== activePlaque.id ||
+                            plaqueDrag.current?.pointId !== point.id
+                          ) {
+                            return;
+                          }
                           const bounds = canvasHostRef.current?.getBoundingClientRect();
-                          if (!bounds || !activePlaque) return;
+                          if (!bounds) return;
                           const x = Math.min(
                             100,
                             Math.max(
@@ -2411,15 +2528,16 @@ export function DesignStep() {
                               ((event.clientY - bounds.top) / bounds.height) * 100
                             )
                           );
-                          patchActivePlaque({
-                            corners: {
-                              ...activePlaque.corners,
-                              [corner.id]: {
-                                x: Math.round(x * 10) / 10,
-                                y: Math.round(y * 10) / 10,
-                              },
-                            },
-                          });
+                          const next = pointsOfPlaque(activePlaque).map((item) =>
+                            item.id === point.id
+                              ? {
+                                  ...item,
+                                  x: Math.round(x * 10) / 10,
+                                  y: Math.round(y * 10) / 10,
+                                }
+                              : item
+                          );
+                          patchActivePlaque(withPlaquePoints(next, point.id));
                         }}
                         onPointerUp={() => {
                           plaqueDrag.current = null;
@@ -2805,6 +2923,19 @@ export function DesignStep() {
                     onClick={() => openReplaceFile(photoMenuId)}
                   >
                     Загрузить с компьютера
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.photoMenuItem}
+                    role="menuitem"
+                    disabled={!cards.find((card) => card.id === photoMenuId)?.imageUrl}
+                    onClick={() => {
+                      const card = cards.find((item) => item.id === photoMenuId);
+                      if (!card?.imageUrl) return;
+                      openFreeEdit(card.imageUrl, [visualKindOf(card)]);
+                    }}
+                  >
+                    Свободное редактирование
                   </button>
                 </div>,
                 document.body
@@ -3219,59 +3350,90 @@ export function DesignStep() {
               </div>
             }
           >
-            {plaques.length > 0 ? (
-              <ul className={styles.layerList} aria-label="Плашки">
-                {plaques.map((item, index) => (
-                  <li
-                    key={item.id}
-                    className={`${styles.layerRow} ${styles.layerRowActions} ${
-                      item.id === activePlaque?.id ? styles.layerRowActive : ""
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      className={styles.layerPick}
-                      aria-pressed={item.id === activePlaque?.id}
-                      disabled={disabled}
-                      onClick={() => setSelectedPlaqueId(item.id)}
-                    >
-                      <span className={styles.layerPickIndex}>#{index + 1}</span>
-                      <span className={styles.layerPickText}>
-                        {item.label}
-                        {item.fileName ? ` · файл` : ""}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      className={`${styles.iconBtn} ${styles.iconBtnDanger}`}
-                      aria-label={`Удалить ${item.label}`}
-                      disabled={disabled}
-                      onClick={() => removePlaque(item.id)}
-                    >
-                      <TrashIcon />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className={styles.hint}>
-                Нет плашки — сгенерируйте или загрузите файл с компьютера.
-              </p>
-            )}
+            <div className={styles.plaquePick}>
+                <Select
+                  label="Плашка"
+                  value={selectedAsset?.id ?? ""}
+                  disabled={disabled || !selected || plaqueAssets.length === 0}
+                  options={
+                    plaqueSelectOptions.length > 0
+                      ? plaqueSelectOptions
+                      : [{ value: "", label: "Выберите плашку" }]
+                  }
+                  onChange={(event) => setSelectedAssetId(event.target.value)}
+                />
+                {selectedAsset?.imageUrl ? (
+                  <div className={styles.plaqueMini}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      className={styles.plaqueMiniImg}
+                      src={selectedAsset.imageUrl}
+                      alt=""
+                      onLoad={(event) => {
+                        const image = event.currentTarget;
+                        if (
+                          selectedAsset.width === image.naturalWidth &&
+                          selectedAsset.height === image.naturalHeight
+                        ) {
+                          return;
+                        }
+                        setPlaqueAssets((current) =>
+                          current.map((item) =>
+                            item.id === selectedAsset.id
+                              ? {
+                                  ...item,
+                                  width: image.naturalWidth,
+                                  height: image.naturalHeight,
+                                }
+                              : item
+                          )
+                        );
+                      }}
+                    />
+                    {selectedAsset.width && selectedAsset.height ? (
+                      <p className={styles.plaqueMiniSize}>
+                        {selectedAsset.width} × {selectedAsset.height} px
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            <Button
+              type="button"
+              variant="secondary"
+              size="small"
+              disabled={disabled || !selected || !selectedAsset?.imageUrl}
+              onClick={startCustomPlaque}
+            >
+              <Plus size={16} weight="bold" aria-hidden />
+              Добавить плашку
+            </Button>
             {activePlaque ? (
               <div className={styles.plaqueEditor}>
-                {!activePlaque.imageUrl ? (
-                  <input
-                    className={styles.color}
-                    type="color"
-                    aria-label="Цвет плашки"
-                    value={activePlaque.color}
-                    disabled={disabled}
-                    onChange={(event) =>
-                      patchActivePlaque({ color: event.target.value })
-                    }
-                  />
-                ) : null}
+                <div>
+                  <p className={styles.sourcePhotosLabel}>Точки</p>
+                  <div className={styles.cornerRow} role="group" aria-label="Точки плашки">
+                    {pointsOfPlaque(activePlaque).map((point, index) => (
+                      <button
+                        key={point.id}
+                        type="button"
+                        className={`${styles.cornerBtn} ${
+                          selectedPlaquePointId(activePlaque) === point.id
+                            ? styles.cornerBtnOn
+                            : ""
+                        }`}
+                        disabled={disabled}
+                        onClick={() =>
+                          patchActivePlaque(
+                            withPlaquePoints(pointsOfPlaque(activePlaque), point.id)
+                          )
+                        }
+                      >
+                        {plaquePointLabel(point, index)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
                 <Range
                   label="Жёсткость"
@@ -3516,41 +3678,49 @@ export function DesignStep() {
 
       <Modal
         title={
-          cards.find((card) => card.id === replaceLinkCardId)?.imageUrl
-            ? "Заменить фото по ссылке"
-            : "Добавить фото по ссылке"
+          replaceLinkKind === "page"
+            ? "Добавить по ссылке"
+            : cards.find((card) => card.id === replaceLinkCardId)?.imageUrl
+              ? "Заменить фото по ссылке"
+              : "Добавить фото по ссылке"
         }
-        open={Boolean(replaceLinkCardId)}
-        onClose={() => {
-          setReplaceLinkCardId(null);
-          setReplaceLink("");
-        }}
+        open={replaceLinkOpen}
+        onClose={closeReplaceLink}
         footer={
           <>
-            <Button
-              variant="ghost"
-              onClick={() => {
-                setReplaceLinkCardId(null);
-                setReplaceLink("");
-              }}
-            >
+            <Button variant="ghost" onClick={closeReplaceLink}>
               Отмена
             </Button>
             <Button
-              onClick={confirmReplaceLink}
-              disabled={!/^https?:\/\//i.test(replaceLink.trim())}
+              onClick={() => void confirmReplaceLink()}
+              disabled={busy || !/^https?:\/\//i.test(replaceLink.trim())}
             >
-              Подставить
+              {busy ? "Подставляем…" : "Подставить"}
             </Button>
           </>
         }
       >
-        <Input
-          label="Ссылка на фото"
-          value={replaceLink}
-          placeholder="https://"
-          onChange={(event) => setReplaceLink(event.target.value)}
-        />
+        <div className={styles.linkModalFields}>
+          <Select
+            label="Тип ссылки"
+            value={replaceLinkKind}
+            options={[
+              { value: "page", label: "Ссылка на страницу" },
+              { value: "photo", label: "Ссылка на фото" },
+            ]}
+            onChange={(event) =>
+              setReplaceLinkKind(event.target.value === "page" ? "page" : "photo")
+            }
+          />
+          <Input
+            label={
+              replaceLinkKind === "page" ? "Ссылка на страницу" : "Ссылка на фото"
+            }
+            value={replaceLink}
+            placeholder="https://"
+            onChange={(event) => setReplaceLink(event.target.value)}
+          />
+        </div>
       </Modal>
 
       <Modal
@@ -3608,35 +3778,34 @@ export function DesignStep() {
         </p>
       </Modal>
 
-      {cropFormat && selected?.imageUrl && (
+      {freeEdit ? (
         <DesignCropModal
-          imageUrl={selected.imageUrl}
-          aspect={"width" in cropFormat ? cropFormat.width / cropFormat.height : undefined}
-          outputSize={
-            "width" in cropFormat
-              ? { width: cropFormat.width, height: cropFormat.height }
-              : undefined
+          key={`${freeEdit.imageUrl}-${freeEdit.kinds[freeEdit.index] ?? "post"}-${freeEdit.index}`}
+          imageUrl={freeEdit.imageUrl}
+          formats={(() => {
+            const kind = freeEdit.kinds[freeEdit.index] ?? freeEdit.kinds[0];
+            const spec = VISUAL_KINDS.find((item) => item.id === kind) ?? VISUAL_KINDS[0];
+            return [{ id: spec.id, width: spec.width, height: spec.height }];
+          })()}
+          stepCaption={
+            freeEdit.kinds.length > 1
+              ? `${VISUAL_KINDS.find((item) => item.id === freeEdit.kinds[freeEdit.index])?.label ?? "Формат"} · шаг ${freeEdit.index + 1} из ${freeEdit.kinds.length}`
+              : VISUAL_KINDS.find((item) => item.id === freeEdit.kinds[0])?.label
           }
-          onCancel={() => setCropFormat(null)}
-          onApply={(url, size) => {
-            if (!originals[selected.id] && selected.imageUrl) {
-              setOriginals((map) => ({ ...map, [selected.id]: selected.imageUrl ?? url }));
-            }
-            const nextDesign = resizeCardDesign(
-              ensureCardDesign(selected, size),
-              size
+          onCancel={() => setFreeEdit(null)}
+          onApply={(results) => {
+            addPagePhotoToKinds(
+              results.map((item) => ({ kind: item.kind, imageUrl: item.url }))
             );
-            patchCards({
-              [selected.id]: {
-                imageUrl: url,
-                designDirty: true,
-                design: nextDesign,
-              },
-            });
-            setCropFormat(null);
+            const nextIndex = freeEdit.index + 1;
+            if (nextIndex < freeEdit.kinds.length) {
+              setFreeEdit({ ...freeEdit, index: nextIndex });
+              return;
+            }
+            setFreeEdit(null);
           }}
         />
-      )}
+      ) : null}
     </section>
   );
 }

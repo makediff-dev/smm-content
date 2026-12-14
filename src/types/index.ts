@@ -222,6 +222,12 @@ export interface PlaqueCorner {
   y: number;
 }
 
+export interface PlaquePoint {
+  id: string;
+  x: number;
+  y: number;
+}
+
 export interface CardPlaque {
   id: string;
   label: string;
@@ -229,7 +235,9 @@ export interface CardPlaque {
   imageUrl?: string;
   fileName?: string;
   corners: Record<PlaqueCornerId, PlaqueCorner>;
+  points?: PlaquePoint[];
   selectedCorner: PlaqueCornerId;
+  selectedPointId?: string;
   eraserSize: number;
   hardness: number;
   strength: number;

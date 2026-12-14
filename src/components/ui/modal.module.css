@@ -22,6 +22,10 @@
   margin: 16px;
 }
 
+.modalWide {
+  max-width: 760px;
+}
+
 @media (max-width: 640px) {
   .modal {
     width: calc(100% - 24px);
