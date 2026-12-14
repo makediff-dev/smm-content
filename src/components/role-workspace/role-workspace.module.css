@@ -1,9 +1,9 @@
 .page {
   display: flex;
-  flex: 1 1 0;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: 16px;
-  min-height: 0;
+  min-height: min-content;
   container-type: inline-size;
   container-name: role-workspace;
 }
@@ -57,10 +57,10 @@
   display: grid;
   flex: 1 1 auto;
   grid-template-columns: minmax(0, 1fr) clamp(280px, 22cqi, 340px);
-  grid-template-rows: minmax(min-content, 1fr);
+  grid-template-rows: auto;
   gap: 16px;
   align-items: stretch;
-  min-height: 0;
+  min-height: min-content;
 }
 
 .previewCard {
@@ -78,12 +78,13 @@
 @media (min-width: 1200px) {
   .previewCard {
     height: auto;
-    min-height: 0;
+    min-height: min-content;
     overflow: visible;
   }
 
   .previewCard > * {
     flex: 1 1 auto;
+    min-height: min-content;
   }
 }
 
@@ -1317,7 +1318,9 @@
 
 @media (min-width: 1200px) {
   .legacyTools {
-    flex: 1 1 0;
+    flex: 1 1 auto;
+    min-height: min-content;
+    overflow: visible;
   }
 }
 

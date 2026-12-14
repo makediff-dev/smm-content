@@ -1082,6 +1082,19 @@ export function DesignStep() {
     setSelectedPlaqueId(next.id);
   };
 
+  const generatePlaque = async () => {
+    if (!selected || disabled || busy) return;
+    setBusy(true);
+    await simulateTask(() => undefined, ["queued", "in_progress", "done"], 400);
+    const spec = formatSpec(isMeme || isSlideshow ? "stories" : visualKind);
+    const height = Math.max(160, Math.round(spec.height * 0.22));
+    addPlaque({
+      imageUrl: `https://picsum.photos/seed/plaque-${selected.id}-${Date.now()}/${spec.width}/${height}`,
+      fileName: "generated.png",
+    });
+    setBusy(false);
+  };
+
   const openPlaqueFile = (mode: "add" | "replace" = "add") => {
     if (!selected || disabled) return;
     plaqueFileMode.current = mode;
@@ -2610,8 +2623,9 @@ export function DesignStep() {
               hasPhoto ? (
               <Button
                 type="button"
-                variant="white"
+                variant="ghost"
                 size="small"
+                className={styles.editorHeadAction}
                 disabled={disabled || !design}
                 onClick={addLayer}
               >
@@ -2964,16 +2978,30 @@ export function DesignStep() {
           <EditorPane
             title="Плашка"
             extra={
-              <Button
-                type="button"
-                variant="white"
-                size="small"
-                disabled={disabled || !selected}
-                onClick={() => openPlaqueFile("add")}
-              >
-                <UploadSimple size={16} weight="bold" aria-hidden />
-                Загрузить плашку
-              </Button>
+              <div className={styles.plaqueHeadActions}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="small"
+                  className={styles.plaqueHeadAction}
+                  disabled={disabled || !selected || busy}
+                  onClick={() => void generatePlaque()}
+                >
+                  <Sparkle size={16} weight="fill" aria-hidden />
+                  {busy ? "Генерируем…" : "Сгенерировать"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="small"
+                  className={styles.plaqueHeadAction}
+                  disabled={disabled || !selected}
+                  onClick={() => openPlaqueFile("add")}
+                >
+                  <UploadSimple size={16} weight="bold" aria-hidden />
+                  Загрузить плашку
+                </Button>
+              </div>
             }
           >
             {plaques.length > 0 ? (
@@ -3012,7 +3040,7 @@ export function DesignStep() {
               </ul>
             ) : (
               <p className={styles.hint}>
-                Нет плашки — загрузите файл с компьютера.
+                Нет плашки — сгенерируйте или загрузите файл с компьютера.
               </p>
             )}
             {activePlaque ? (
