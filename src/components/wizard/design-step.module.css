@@ -208,12 +208,6 @@
   box-shadow: var(--shadow-sm);
 }
 
-.editorTabIndex {
-  color: inherit;
-  opacity: 0.55;
-  font-variant-numeric: tabular-nums;
-}
-
 .tabPanel {
   display: flex;
   flex-direction: column;
@@ -1130,9 +1124,22 @@
   min-width: 0;
 }
 
-.plaqueMiniImg {
+.plaqueMiniOpen {
   display: block;
   flex: 0 0 auto;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+
+.plaqueMiniOpen:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.plaqueMiniImg {
+  display: block;
   width: 88px;
   height: auto;
   max-height: 52px;
@@ -1141,6 +1148,22 @@
   border: 1px solid rgba(0, 0, 0, 0.12);
   border-radius: 4px;
   background: #fff;
+}
+
+.plaquePickActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.plaqueOnPhoto {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.plaqueOnPhotoRemove {
+  color: var(--danger);
 }
 
 .plaqueMiniSize {
@@ -1724,6 +1747,7 @@
   width: max-content;
   max-width: none;
   padding: 4px 0;
+  overflow: hidden;
   border-radius: 12px;
   background: var(--bg-white);
   box-shadow:
@@ -1752,6 +1776,14 @@
 
 .photoMenuItem:hover {
   background: var(--bg-muted);
+}
+
+.photoMenuItemDanger {
+  color: var(--danger);
+}
+
+.photoMenuItemDanger:hover {
+  background: var(--danger-muted);
 }
 
 .fileHidden {
@@ -1821,36 +1853,13 @@
   line-height: 1.5;
 }
 
-.cropModes {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 14px;
-}
-
-.cropMode {
-  min-height: 36px;
-  padding: 8px 14px;
-  border: none;
-  border-radius: 999px;
-  background: #f3f3f5;
-  color: var(--text);
-  font-family: var(--font-heading);
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.cropModeOn {
-  background: var(--accent);
-  color: var(--accent-text);
-}
-
 .cropStage {
   position: relative;
   width: 100%;
   height: min(42vh, 380px);
   overflow: hidden;
+  isolation: isolate;
+  contain: paint;
   border-radius: 16px;
   background: #d8d8dc;
   touch-action: none;
@@ -1898,6 +1907,7 @@
   color: var(--text);
   font-size: 13px;
   font-weight: 500;
+  white-space: nowrap;
 }
 
 .cropZoom input {
@@ -1916,6 +1926,49 @@
   color: var(--text-muted);
   font-size: 13px;
   line-height: 1.45;
+}
+
+.cropPrompt {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+.cropPromptField {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.cropPromptField textarea {
+  width: 100%;
+  min-height: 76px;
+  padding: 10px 12px;
+  border: 1.5px solid transparent;
+  border-radius: var(--radius);
+  background: var(--bg-muted);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.4;
+  resize: vertical;
+}
+
+.cropPromptField textarea:focus {
+  outline: none;
+  box-shadow: var(--field-ring-focus);
+}
+
+.cropPromptActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 @media (max-width: 900px) {

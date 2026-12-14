@@ -18,6 +18,12 @@ interface DesignCropModalProps {
   imageUrl: string;
   formats: CropFormatTarget[];
   stepCaption?: string;
+  generation?: {
+    prompt: string;
+    busy?: boolean;
+    onPromptChange: (value: string) => void;
+    onGenerate: (croppedUrl?: string) => void;
+  };
   onCancel: () => void;
   onApply: (results: { kind: VisualKind; url: string; size: { width: number; height: number } }[]) => void;
 }
@@ -126,6 +132,7 @@ export function DesignCropModal({
   imageUrl,
   formats,
   stepCaption,
+  generation,
   onCancel,
   onApply,
 }: DesignCropModalProps) {
@@ -144,7 +151,6 @@ export function DesignCropModal({
   const [frame, setFrame] = useState<Rect | null>(null);
   const [photo, setPhoto] = useState<Rect | null>(null);
   const [zoom, setZoom] = useState(100);
-  const [mode, setMode] = useState<"photo" | "frame">("photo");
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -205,15 +211,21 @@ export function DesignCropModal({
       point.y >= frame.y + frame.height - handle &&
       point.x <= frame.x + frame.width + 8 &&
       point.y <= frame.y + frame.height + 8;
-    if (mode === "frame" && onHandle) {
+    if (onHandle) {
       drag.current = { mode: "resize", x: point.x, y: point.y, start: frame };
       return;
     }
+    const insideFrame =
+      point.x >= frame.x &&
+      point.x <= frame.x + frame.width &&
+      point.y >= frame.y &&
+      point.y <= frame.y + frame.height;
+    const nextMode = insideFrame ? "photo" : "frame";
     drag.current = {
-      mode,
+      mode: nextMode,
       x: point.x,
       y: point.y,
-      start: mode === "photo" ? photo : frame,
+      start: nextMode === "photo" ? photo : frame,
     };
   };
 
@@ -248,29 +260,37 @@ export function DesignCropModal({
     setFrame({ ...frame, width, height });
   };
 
-  const apply = async () => {
+  const cropResults = () => {
     const image = imageRef.current;
-    if (!image || !frame || !photo || !primary) return;
+    if (!image || !frame || !photo || !primary) return null;
+    return formats.map((format, index) => {
+      const useFrame =
+        index === 0
+          ? frame
+          : centeredFrame(stage.width, stage.height, format.width / format.height);
+      const usePhoto =
+        index === 0 && natural
+          ? photo
+          : natural
+            ? photoInFrame(useFrame, natural.width, natural.height, zoom)
+            : photo;
+      const url = renderFilled(image, useFrame, usePhoto, {
+        width: format.width,
+        height: format.height,
+      });
+      return {
+        kind: format.id,
+        url,
+        size: { width: format.width, height: format.height },
+      };
+    });
+  };
+
+  const apply = async () => {
     setSaving(true);
     try {
-      const results = formats.map((format, index) => {
-        const useFrame = index === 0 ? frame : centeredFrame(stage.width, stage.height, format.width / format.height);
-        const usePhoto =
-          index === 0 && natural
-            ? photo
-            : natural
-              ? photoInFrame(useFrame, natural.width, natural.height, zoom)
-              : photo;
-        const url = renderFilled(image, useFrame, usePhoto, {
-          width: format.width,
-          height: format.height,
-        });
-        return {
-          kind: format.id,
-          url,
-          size: { width: format.width, height: format.height },
-        };
-      });
+      const results = cropResults();
+      if (!results) return;
       onApply(results);
     } catch {
       onApply(
@@ -285,47 +305,39 @@ export function DesignCropModal({
     }
   };
 
+  const isGenerate = Boolean(generation);
+
   return (
     <Modal
-      title="Обрезать фотографию"
+      title={isGenerate ? "Сгенерировать фотографию" : "Обрезать фотографию"}
       open
       wide
       onClose={onCancel}
       footer={
+        isGenerate ? undefined : (
         <>
           <Button type="button" variant="ghost" onClick={onCancel}>
             Отмена
           </Button>
-          <Button type="button" onClick={() => apply()} disabled={!frame || !photo || saving}>
+          <Button
+            type="button"
+            onClick={() => apply()}
+            disabled={!frame || !photo || saving}
+          >
             {saving ? "Дорисовываем…" : "Применить"}
           </Button>
         </>
+        )
       }
     >
+      {isGenerate ? (
+        stepCaption ? <p className={styles.cropLead}>{stepCaption}</p> : null
+      ) : (
       <p className={styles.cropLead}>
         {stepCaption ? `${stepCaption}. ` : ""}
-        Перетащите фото внутри рамки. За правый нижний угол рамки можно изменить её размер.
+        Перетащите фото внутри рамки, саму рамку — за серое поле. За правый нижний угол можно изменить размер.
       </p>
-      <div className={styles.cropModes} role="tablist" aria-label="Режим правки">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mode === "photo"}
-          className={`${styles.cropMode} ${mode === "photo" ? styles.cropModeOn : ""}`}
-          onClick={() => setMode("photo")}
-        >
-          Двигать фото
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mode === "frame"}
-          className={`${styles.cropMode} ${mode === "frame" ? styles.cropModeOn : ""}`}
-          onClick={() => setMode("frame")}
-        >
-          Двигать рамку
-        </button>
-      </div>
+      )}
       <div
         ref={stageRef}
         className={styles.cropStage}
@@ -386,10 +398,41 @@ export function DesignCropModal({
         />
         <span className={styles.cropZoomValue}>{Math.round(zoom)}%</span>
       </label>
+      {isGenerate ? null : (
       <p className={styles.cropHint}>
         По кнопке «Применить» ИИ дорисует только пустые поля внутри рамки. Результат появится
         отдельным вариантом.
       </p>
+      )}
+      {generation ? (
+        <div className={styles.cropPrompt}>
+          <label className={styles.cropPromptField}>
+            <span>Промпт</span>
+            <textarea
+              value={generation.prompt}
+              rows={3}
+              placeholder="Опишите, какое фото сгенерировать"
+              disabled={generation.busy}
+              onChange={(event) => generation.onPromptChange(event.target.value)}
+            />
+          </label>
+          <div className={styles.cropPromptActions}>
+            <Button
+              type="button"
+              disabled={generation.busy}
+              onClick={() => {
+                try {
+                  generation.onGenerate(cropResults()?.[0]?.url);
+                } catch {
+                  generation.onGenerate();
+                }
+              }}
+            >
+              {generation.busy ? "Генерируем…" : "Сгенерировать"}
+            </Button>
+          </div>
+        </div>
+      ) : null}
     </Modal>
   );
 }
