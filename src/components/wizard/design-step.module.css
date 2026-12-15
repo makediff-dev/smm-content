@@ -61,7 +61,7 @@
   border-radius: 16px;
   overflow: hidden;
   background: var(--bg-muted);
-  cursor: pointer;
+  pointer-events: none;
 }
 
 .sourcePhotoMore {
@@ -99,10 +99,6 @@
   object-fit: cover;
 }
 
-.sourcePhoto:disabled {
-  cursor: default;
-  opacity: 0.6;
-}
 
 .workspace {
   display: flex;
@@ -152,17 +148,25 @@
   gap: 12px;
   min-width: 0;
   min-height: 0;
-  height: auto;
   overflow: hidden;
 }
 
 .editorScroll {
-  flex: 1 1 0;
+  flex: 1 1 auto;
   min-height: 0;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 0 2px 28px 0;
+  padding: 0 2px 8px 0;
   scrollbar-width: thin;
+}
+
+@media (min-width: 1200px) {
+  .editorColumn {
+    height: 0;
+    min-height: 100%;
+    max-height: none;
+  }
 }
 
 .editorTabs {
@@ -355,7 +359,8 @@
   gap: 10px;
   min-width: 0;
   min-height: 0;
-  align-self: stretch;
+  height: auto;
+  align-self: start;
 }
 
 
@@ -1124,22 +1129,9 @@
   min-width: 0;
 }
 
-.plaqueMiniOpen {
-  display: block;
-  flex: 0 0 auto;
-  padding: 0;
-  border: none;
-  background: none;
-  cursor: pointer;
-}
-
-.plaqueMiniOpen:disabled {
-  cursor: default;
-  opacity: 0.6;
-}
-
 .plaqueMiniImg {
   display: block;
+  flex: 0 0 auto;
   width: 88px;
   height: auto;
   max-height: 52px;
@@ -1148,22 +1140,6 @@
   border: 1px solid rgba(0, 0, 0, 0.12);
   border-radius: 4px;
   background: #fff;
-}
-
-.plaquePickActions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.plaqueOnPhoto {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.plaqueOnPhotoRemove {
-  color: var(--danger);
 }
 
 .plaqueMiniSize {
@@ -1323,10 +1299,19 @@
   max-width: none;
 }
 
+.strokeField {
+  width: 100%;
+}
+
+.strokeField .rangeRow {
+  width: 100%;
+}
+
 .strokeField .rangeInput {
   width: 100%;
   flex: 1 1 auto;
   min-width: 0;
+  max-width: none;
 }
 
 .rangeValue {
@@ -1889,13 +1874,31 @@
 
 .cropHandle {
   position: absolute;
-  right: 2px;
-  bottom: 2px;
   width: 14px;
   height: 14px;
   border-radius: 2px;
   background: var(--accent);
   pointer-events: none;
+}
+
+.cropHandleTl {
+  left: -5px;
+  top: -5px;
+}
+
+.cropHandleTr {
+  right: -5px;
+  top: -5px;
+}
+
+.cropHandleBl {
+  left: -5px;
+  bottom: -5px;
+}
+
+.cropHandleBr {
+  right: -5px;
+  bottom: -5px;
 }
 
 .cropZoom {
@@ -1931,7 +1934,7 @@
 .cropPrompt {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 18px;
   margin-top: 16px;
   padding-top: 14px;
   border-top: 1px solid rgba(0, 0, 0, 0.08);
@@ -1968,6 +1971,7 @@
 .cropPromptActions {
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 8px;
 }
 
@@ -2012,6 +2016,8 @@
   }
 
   .editorColumn {
+    height: auto;
+    min-height: 0;
     max-height: min(70vh, 640px);
     overflow: hidden;
   }

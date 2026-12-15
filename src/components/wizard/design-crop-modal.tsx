@@ -30,6 +30,98 @@ interface DesignCropModalProps {
 
 const MIN_FRAME = 72;
 const PAD = 0;
+const HANDLE = 18;
+const FRAME_PAD = 8;
+
+type Corner = "tl" | "tr" | "bl" | "br";
+
+function hitCorner(point: { x: number; y: number }, frame: Rect): Corner | null {
+  const spots: { id: Corner; x: number; y: number }[] = [
+    { id: "tl", x: frame.x, y: frame.y },
+    { id: "tr", x: frame.x + frame.width, y: frame.y },
+    { id: "bl", x: frame.x, y: frame.y + frame.height },
+    { id: "br", x: frame.x + frame.width, y: frame.y + frame.height },
+  ];
+  for (const spot of spots) {
+    if (Math.abs(point.x - spot.x) <= HANDLE && Math.abs(point.y - spot.y) <= HANDLE) {
+      return spot.id;
+    }
+  }
+  return null;
+}
+
+function resizeFromCorner(
+  start: Rect,
+  corner: Corner,
+  dx: number,
+  dy: number,
+  aspect: number,
+  stage: { width: number; height: number }
+): Rect {
+  const right = start.x + start.width;
+  const bottom = start.y + start.height;
+  const maxRight = stage.width - FRAME_PAD;
+  const maxBottom = stage.height - FRAME_PAD;
+  let width = start.width;
+  let height = start.height;
+  let x = start.x;
+  let y = start.y;
+
+  if (corner === "br" || corner === "tr") {
+    width = Math.max(MIN_FRAME, start.width + dx);
+  } else {
+    width = Math.max(MIN_FRAME, start.width - dx);
+  }
+  if (corner === "br" || corner === "bl") {
+    height = Math.max(MIN_FRAME / aspect, start.height + dy);
+  } else {
+    height = Math.max(MIN_FRAME / aspect, start.height - dy);
+  }
+  if (width / height > aspect) {
+    width = height * aspect;
+  } else {
+    height = width / aspect;
+  }
+
+  if (corner === "br") {
+    x = start.x;
+    y = start.y;
+  } else if (corner === "bl") {
+    x = right - width;
+    y = start.y;
+  } else if (corner === "tr") {
+    x = start.x;
+    y = bottom - height;
+  } else {
+    x = right - width;
+    y = bottom - height;
+  }
+
+  if (x < FRAME_PAD) {
+    x = FRAME_PAD;
+    width = right - x;
+    height = width / aspect;
+    if (corner === "tr" || corner === "tl") y = bottom - height;
+  }
+  if (y < FRAME_PAD) {
+    y = FRAME_PAD;
+    height = bottom - y;
+    width = height * aspect;
+    if (corner === "bl" || corner === "tl") x = right - width;
+  }
+  if (x + width > maxRight) {
+    width = maxRight - x;
+    height = width / aspect;
+    if (corner === "tr" || corner === "tl") y = bottom - height;
+  }
+  if (y + height > maxBottom) {
+    height = maxBottom - y;
+    width = height * aspect;
+    if (corner === "bl" || corner === "tl") x = right - width;
+  }
+  if (width < MIN_FRAME || height < MIN_FRAME / aspect) return start;
+  return { x, y, width, height };
+}
 
 const clamp = (value: number, min: number, max: number) =>
   Math.min(Math.max(value, min), max);
@@ -142,6 +234,7 @@ export function DesignCropModal({
   const imageRef = useRef<HTMLImageElement>(null);
   const drag = useRef<{
     mode: "photo" | "frame" | "resize";
+    corner?: Corner;
     x: number;
     y: number;
     start: Rect;
@@ -205,14 +298,15 @@ export function DesignCropModal({
     if (!frame || !photo) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     const point = pointInStage(event);
-    const handle = 18;
-    const onHandle =
-      point.x >= frame.x + frame.width - handle &&
-      point.y >= frame.y + frame.height - handle &&
-      point.x <= frame.x + frame.width + 8 &&
-      point.y <= frame.y + frame.height + 8;
-    if (onHandle) {
-      drag.current = { mode: "resize", x: point.x, y: point.y, start: frame };
+    const corner = hitCorner(point, frame);
+    if (corner) {
+      drag.current = {
+        mode: "resize",
+        corner,
+        x: point.x,
+        y: point.y,
+        start: frame,
+      };
       return;
     }
     const insideFrame =
@@ -247,17 +341,10 @@ export function DesignCropModal({
       });
       return;
     }
-    let width = Math.max(MIN_FRAME, current.start.width + dx);
-    let height = width / aspect;
-    if (current.start.x + width > stage.width - 8) {
-      width = stage.width - 8 - current.start.x;
-      height = width / aspect;
-    }
-    if (current.start.y + height > stage.height - 8) {
-      height = stage.height - 8 - current.start.y;
-      width = height * aspect;
-    }
-    setFrame({ ...frame, width, height });
+    if (!current.corner) return;
+    setFrame(
+      resizeFromCorner(current.start, current.corner, dx, dy, aspect, stage)
+    );
   };
 
   const cropResults = () => {
@@ -335,7 +422,7 @@ export function DesignCropModal({
       ) : (
       <p className={styles.cropLead}>
         {stepCaption ? `${stepCaption}. ` : ""}
-        Перетащите фото внутри рамки, саму рамку — за серое поле. За правый нижний угол можно изменить размер.
+        Перетащите фото внутри рамки, саму рамку — за серое поле. Размер меняется за любой угол.
       </p>
       )}
       <div
@@ -383,7 +470,10 @@ export function DesignCropModal({
               height: frame.height,
             }}
           >
-            <span className={styles.cropHandle} />
+            <span className={`${styles.cropHandle} ${styles.cropHandleTl}`} />
+            <span className={`${styles.cropHandle} ${styles.cropHandleTr}`} />
+            <span className={`${styles.cropHandle} ${styles.cropHandleBl}`} />
+            <span className={`${styles.cropHandle} ${styles.cropHandleBr}`} />
           </span>
         ) : null}
       </div>
