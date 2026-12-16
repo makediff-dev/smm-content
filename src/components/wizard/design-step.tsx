@@ -2202,10 +2202,8 @@ export function DesignStep() {
       if (nextPoints.length >= 4) setPlacingPlaque(false);
       return;
     }
-    if (disabled || isMeme || !selected) return;
+    if (disabled || isMeme || !selected || !photoMoveOn) return;
     if ((event.target as HTMLElement).closest("button")) return;
-    const zoom = selected.photoZoom ?? 1;
-    if (!photoMoveOn && zoom <= 1) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     photoPan.current = {
       pointerId: event.pointerId,
@@ -2440,9 +2438,9 @@ export function DesignStep() {
                 className={`${styles.canvasHost} ${
                   placingPlaque && editorTab === "plaque"
                     ? styles.canvasPlacePlaque
-                    : !isMeme && (photoMoveOn || (selected?.photoZoom ?? 1) > 1)
+                    : !isMeme && photoMoveOn
                     ? styles.canvasPannable
-                    : styles.canvasZoomable
+                    : ""
                 }`}
                 onPointerDown={startPhotoPan}
                 onPointerMove={moveDrag}

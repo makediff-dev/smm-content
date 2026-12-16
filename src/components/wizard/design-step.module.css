@@ -1511,6 +1511,7 @@
   height: min(100cqh, calc(100cqw / var(--frame-aspect, 1)));
   overflow: hidden;
   background: #dedee1;
+  cursor: default;
 }
 
 .canvasPlacePlaque {
@@ -1560,10 +1561,6 @@
     min-height: var(--canvas-bar-min, 272px);
     max-height: none;
   }
-}
-
-.canvasZoomable {
-  cursor: zoom-in;
 }
 
 .canvasPannable {
