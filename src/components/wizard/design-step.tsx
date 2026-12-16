@@ -291,10 +291,8 @@ const PRESET_FRAME = { width: 1080, height: 1080 };
 const PRESET_FALLBACK_TEXT = "Текст";
 
 function layerTextForPreset(card: Card, layer?: TextLayer) {
-  const fromLayer = layer?.text?.trim();
-  if (fromLayer) return layer.text;
-  const fromCard = card.shortText?.trim();
-  if (fromCard) return card.shortText;
+  if (layer?.text?.trim()) return layer.text;
+  if (card.shortText?.trim()) return card.shortText;
   return PRESET_FALLBACK_TEXT;
 }
 
@@ -3609,14 +3607,17 @@ export function DesignStep() {
                   className={styles.strokeField}
                   label="Ширина рамки"
                   min={72}
-                  max={design.width}
+                  max={design?.width ?? 1080}
                   step={1}
                   slider={false}
                   value={layer.width}
                   onChange={(width) =>
                     changeLayer({
                       width,
-                      left: Math.min(layer.left, Math.max(0, design.width - width)),
+                      left: Math.min(
+                        layer.left,
+                        Math.max(0, (design?.width ?? 1080) - width)
+                      ),
                     })
                   }
                 />
