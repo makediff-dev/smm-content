@@ -30,8 +30,6 @@ export function pagePhotosFromSource(options: {
   seed?: string;
   format?: ContentFormat;
 }): string[] {
-  if (options.sourceType === "file") return [];
-  if (!options.sourceUrl?.trim()) return [];
   const images = options.extractedImages ?? [];
   if (images.length === 0) return [];
   return extractedPagePhotoUrls(images, options.seed ?? "source", options.format);

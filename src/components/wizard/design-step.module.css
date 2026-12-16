@@ -284,6 +284,18 @@
   transform: rotate(-90deg);
 }
 
+.shadowFoldEye {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius);
+  background: var(--bg-muted);
+}
+
+.shadowFoldEye:hover:not(:disabled) {
+  background: var(--btn-muted);
+}
+
 .presetList {
   display: flex;
   flex-direction: column;
@@ -323,6 +335,19 @@
 .presetPick:disabled {
   cursor: default;
   opacity: 0.5;
+}
+
+.presetLook {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 28px;
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 1;
+  letter-spacing: -0.02em;
 }
 
 .presetName {
@@ -1650,6 +1675,28 @@
   z-index: 2;
 }
 
+.layerHandle {
+  position: absolute;
+  top: 50%;
+  width: 10px;
+  height: 22px;
+  margin-top: -11px;
+  border-radius: 4px;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px #fff;
+  z-index: 3;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.layerHandleW {
+  left: -6px;
+}
+
+.layerHandleE {
+  right: -6px;
+}
+
 .layerStatic {
   pointer-events: none;
   cursor: default;
@@ -1738,7 +1785,9 @@
 }
 
 .photoMenuItem {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   width: 100%;
   padding: 10px 14px;
   border: none;
@@ -1752,6 +1801,11 @@
   cursor: pointer;
 }
 
+.photoMenuItem svg {
+  flex-shrink: 0;
+  color: inherit;
+}
+
 .photoMenuItem + .photoMenuItem {
   border-top: 1px solid rgba(0, 0, 0, 0.1);
 }
@@ -1762,6 +1816,10 @@
 
 .photoMenuItemDanger {
   color: var(--danger);
+}
+
+.photoMenuItemDanger svg {
+  color: inherit;
 }
 
 .photoMenuItemDanger:hover {
