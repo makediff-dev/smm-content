@@ -18,6 +18,8 @@ interface DesignCropModalProps {
   imageUrl: string;
   formats: CropFormatTarget[];
   stepCaption?: string;
+  title?: string;
+  promptPlaceholder?: string;
   generation?: {
     prompt: string;
     busy?: boolean;
@@ -224,6 +226,8 @@ export function DesignCropModal({
   imageUrl,
   formats,
   stepCaption,
+  title,
+  promptPlaceholder,
   generation,
   onCancel,
   onApply,
@@ -314,7 +318,7 @@ export function DesignCropModal({
       point.x <= frame.x + frame.width &&
       point.y >= frame.y &&
       point.y <= frame.y + frame.height;
-    const nextMode = insideFrame ? "photo" : "frame";
+    const nextMode = insideFrame ? "frame" : "photo";
     drag.current = {
       mode: nextMode,
       x: point.x,
@@ -396,9 +400,12 @@ export function DesignCropModal({
 
   return (
     <Modal
-      title={isGenerate ? "Сгенерировать фотографию" : "Обрезать фотографию"}
+      title={
+        title ?? (isGenerate ? "Сгенерировать фотографию" : "Обрезать фотографию")
+      }
       open
       wide
+      closeButton
       onClose={onCancel}
       footer={
         isGenerate ? undefined : (
@@ -422,7 +429,7 @@ export function DesignCropModal({
       ) : (
       <p className={styles.cropLead}>
         {stepCaption ? `${stepCaption}. ` : ""}
-        Перетащите фото внутри рамки, саму рамку — за серое поле. Размер меняется за любой угол.
+        Перетащите жёлтую рамку, чтобы выбрать область. Фото двигается за серое поле. Размер — за любой угол.
       </p>
       )}
       <div
@@ -501,7 +508,9 @@ export function DesignCropModal({
             <textarea
               value={generation.prompt}
               rows={3}
-              placeholder="Опишите, какое фото сгенерировать"
+              placeholder={
+                promptPlaceholder ?? "Опишите, какое фото сгенерировать"
+              }
               disabled={generation.busy}
               onChange={(event) => generation.onPromptChange(event.target.value)}
             />

@@ -551,12 +551,11 @@
 }
 
 .rangeField {
-  gap: 0;
+  gap: 8px;
 }
 
 .rangeField .label {
   line-height: 1.2;
-  margin-bottom: 2px;
 }
 
 .label {

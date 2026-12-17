@@ -54,6 +54,7 @@ import {
   DEFAULT_PHOTO_GRADIENT,
   DEFAULT_TEXT_SHADOW,
   DESIGN_FONTS,
+  PHOTO_GRADIENT_REF,
   ensureCardDesign,
   fontFamily,
   resizeCardDesign,
@@ -507,6 +508,73 @@ const PLAQUE_STYLE_PRESETS: {
   },
 ];
 
+const OVERLAY_STYLE_PRESETS: { id: string; label: string; overlay: PhotoGradient }[] = [
+  {
+    id: "overlay-bottom",
+    label: "Тёмный низ",
+    overlay: { ...DEFAULT_PHOTO_GRADIENT, enabled: true, placement: "bottom" },
+  },
+  {
+    id: "overlay-top",
+    label: "Тёмный верх",
+    overlay: {
+      ...photoGradientForPlacement("top"),
+      enabled: true,
+    },
+  },
+  {
+    id: "overlay-soft",
+    label: "Мягкий низ",
+    overlay: {
+      ...DEFAULT_PHOTO_GRADIENT,
+      enabled: true,
+      bottomOpacity: 0.62,
+      layerOpacity: 0.48,
+    },
+  },
+  {
+    id: "overlay-dense",
+    label: "Плотный низ",
+    overlay: {
+      ...DEFAULT_PHOTO_GRADIENT,
+      enabled: true,
+      bottomOpacity: 1,
+      layerOpacity: 1,
+    },
+  },
+  {
+    id: "overlay-warm",
+    label: "Тёплый низ",
+    overlay: {
+      ...DEFAULT_PHOTO_GRADIENT,
+      enabled: true,
+      color: "#3a2412",
+      bottomOpacity: 0.9,
+    },
+  },
+  {
+    id: "overlay-high",
+    label: "Узкая полоса",
+    overlay: {
+      ...DEFAULT_PHOTO_GRADIENT,
+      enabled: true,
+      height: 280,
+      yStart: 800,
+      yEnd: 1080,
+      bottomOpacity: 0.88,
+    },
+  },
+];
+
+function overlayPresetPreview(overlay: PhotoGradient): CSSProperties {
+  const fade = overlay.placement === "bottom" ? "transparent" : overlay.color;
+  const edge = overlay.placement === "bottom" ? overlay.color : "transparent";
+  return {
+    background: `linear-gradient(to bottom, ${fade}, ${edge})`,
+    opacity: overlay.layerOpacity,
+  };
+}
+
 function presetLayerLook(layer: TextLayer | undefined): CSSProperties {
   if (!layer) return {};
   const stroke = layer.strokeWidth > 0 ? layer.strokeColor : undefined;
@@ -700,6 +768,91 @@ function PlaquePresetsPanel({
           ))}
           {!presets.length ? (
             <li className={styles.hint}>Стили удалены</li>
+          ) : null}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+function OverlayPresetsPanel({
+  disabled,
+  canApply,
+  presets,
+  activePreset,
+  onApply,
+  onChangeColor,
+  onDelete,
+}: {
+  disabled: boolean;
+  canApply: boolean;
+  presets: Array<{ id: string; label: string; overlay: PhotoGradient }>;
+  activePreset: string | null;
+  onApply: (overlay: PhotoGradient, id: string) => void;
+  onChangeColor: (id: string, color: string) => void;
+  onDelete: (preset: { id: string; label: string }) => void;
+}) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <div className={styles.presetFold}>
+      <div className={styles.presetFoldHead}>
+        <button
+          type="button"
+          className={styles.presetFoldToggle}
+          aria-expanded={open}
+          onClick={() => setOpen((current) => !current)}
+        >
+          <span>Пресеты подложки</span>
+          <CaretDown
+            size={16}
+            weight="bold"
+            aria-hidden
+            className={`${styles.presetFoldCaret} ${
+              open ? "" : styles.presetFoldCaretClosed
+            }`}
+          />
+        </button>
+      </div>
+      {open ? (
+        <ul className={styles.presetList} aria-label="Пресеты подложки">
+          {presets.map((preset) => (
+            <li
+              key={preset.id}
+              className={`${styles.presetRow} ${
+                activePreset === preset.id ? styles.presetRowOn : ""
+              }`}
+            >
+              <PresetColorSwatch
+                color={preset.overlay.color}
+                disabled={disabled}
+                onChange={(color) => onChangeColor(preset.id, color)}
+              />
+              <button
+                type="button"
+                className={styles.presetPick}
+                disabled={disabled || !canApply}
+                onClick={() => onApply(preset.overlay, preset.id)}
+              >
+                <span
+                  className={styles.presetLook}
+                  style={overlayPresetPreview(preset.overlay)}
+                />
+                <span className={styles.presetName}>{preset.label}</span>
+              </button>
+              <button
+                type="button"
+                className={`${styles.iconBtn} ${styles.iconBtnDanger}`}
+                aria-label={`Удалить пресет «${preset.label}»`}
+                disabled={disabled}
+                onClick={() => onDelete({ id: preset.id, label: preset.label })}
+              >
+                <TrashIcon />
+              </button>
+            </li>
+          ))}
+          {!presets.length ? (
+            <li className={styles.hint}>Пресеты удалены</li>
           ) : null}
         </ul>
       ) : null}
@@ -1085,6 +1238,12 @@ export function DesignStep() {
     queue: string[];
     index: number;
   } | null>(null);
+  const [plaqueGenerate, setPlaqueGenerate] = useState<{
+    imageUrl: string;
+    prompt: string;
+    width: number;
+    height: number;
+  } | null>(null);
   const [frameFormat, setFrameFormat] = useState<CropFormatOption>(
     isSlideshow ? STORIES_CROP_FORMAT : CROP_FORMATS[0]
   );
@@ -1103,11 +1262,15 @@ export function DesignStep() {
   const [activePlaquePreset, setActivePlaquePreset] = useState<string | null>(
     null
   );
+  const [overlayPresets, setOverlayPresets] = useState(() => OVERLAY_STYLE_PRESETS);
+  const [activeOverlayPreset, setActiveOverlayPreset] = useState<string | null>(
+    null
+  );
   const [pendingApply, setPendingApply] = useState<PendingApply | null>(null);
   const [presetToDelete, setPresetToDelete] = useState<{
     id: string;
     label: string;
-    kind?: "text" | "plaque";
+    kind?: "text" | "plaque" | "overlay";
   } | null>(null);
   const canvasHostRef = useRef<HTMLDivElement>(null);
   const photoFileRef = useRef<HTMLInputElement>(null);
@@ -1477,19 +1640,38 @@ export function DesignStep() {
     setPlacingPlaque(true);
   };
 
-  const generatePlaque = async () => {
-    if (!selected || disabled || busy) return;
-    setBusy(true);
-    await simulateTask(() => undefined, ["queued", "in_progress", "done"], 400);
+  const plaqueFormat = () => {
     const spec = formatSpec(isMeme || isSlideshow ? "stories" : visualKind);
     const height = Math.max(160, Math.round(spec.height * 0.22));
-    addPlaqueAsset({
-      label: "Сгенерированная",
-      imageUrl: `https://picsum.photos/seed/plaque-${selected.id}-${Date.now()}/${spec.width}/${height}`,
-      fileName: "generated.png",
-      width: spec.width,
-      height,
+    return { width: spec.width, height };
+  };
+
+  const openPlaqueGenerate = () => {
+    if (!selected || disabled || busy) return;
+    const size = plaqueFormat();
+    setPlaqueGenerate({
+      imageUrl: `https://picsum.photos/seed/plaque-preview-${selected.id}-${Date.now()}/${size.width}/${size.height}`,
+      prompt: "",
+      width: size.width,
+      height: size.height,
     });
+  };
+
+  const finishGeneratedPlaque = async (prompt: string, croppedUrl?: string) => {
+    if (!selected || disabled || busy || !plaqueGenerate) return;
+    setBusy(true);
+    await simulateTask(() => undefined, ["queued", "in_progress", "done"], 400);
+    const slug = prompt.trim().replace(/\s+/g, "-").slice(0, 40) || "plaque";
+    addPlaqueAsset({
+      label: prompt.trim().slice(0, 32) || "Сгенерированная",
+      imageUrl:
+        croppedUrl ||
+        `https://picsum.photos/seed/plaque-${selected.id}-${slug}-${Date.now()}/${plaqueGenerate.width}/${plaqueGenerate.height}`,
+      fileName: "generated.png",
+      width: plaqueGenerate.width,
+      height: plaqueGenerate.height,
+    });
+    setPlaqueGenerate(null);
     setBusy(false);
   };
 
@@ -1868,6 +2050,13 @@ export function DesignStep() {
       setActivePlaquePreset((current) =>
         current === presetToDelete.id ? null : current
       );
+    } else if (presetToDelete.kind === "overlay") {
+      setOverlayPresets((list) =>
+        list.filter((item) => item.id !== presetToDelete.id)
+      );
+      setActiveOverlayPreset((current) =>
+        current === presetToDelete.id ? null : current
+      );
     } else {
       setPresets((list) =>
         list.filter((item) => item.id !== presetToDelete.id)
@@ -1893,6 +2082,16 @@ export function DesignStep() {
     setPlaquePresets((list) =>
       list.map((preset) =>
         preset.id === id ? { ...preset, look: { ...preset.look, color } } : preset
+      )
+    );
+  };
+
+  const changeOverlayPresetColor = (id: string, color: string) => {
+    setOverlayPresets((list) =>
+      list.map((preset) =>
+        preset.id === id
+          ? { ...preset, overlay: { ...preset.overlay, color } }
+          : preset
       )
     );
   };
@@ -2071,6 +2270,18 @@ export function DesignStep() {
       look,
       id,
     });
+  };
+
+  const requestOverlayPreset = (overlay: PhotoGradient, id: string) => {
+    setActiveOverlayPreset(id);
+    askOrApply(
+      {
+        type: "overlay",
+        overlay,
+        source: { width: PHOTO_GRADIENT_REF, height: PHOTO_GRADIENT_REF },
+      },
+      cards.length
+    );
   };
 
   const requestOverlay = (next: PhotoGradient) => {
@@ -2619,6 +2830,17 @@ export function DesignStep() {
       onApply={requestPlaquePreset}
       onChangeColor={changePlaquePresetColor}
       onDelete={(preset) => setPresetToDelete({ ...preset, kind: "plaque" })}
+    />
+  );
+  const overlayPresetsPanel = (
+    <OverlayPresetsPanel
+      disabled={disabled}
+      canApply={Boolean(selected && hasPhoto)}
+      presets={overlayPresets}
+      activePreset={activeOverlayPreset}
+      onApply={requestOverlayPreset}
+      onChangeColor={changeOverlayPresetColor}
+      onDelete={(preset) => setPresetToDelete({ ...preset, kind: "overlay" })}
     />
   );
   const generateSpec = formatSpec(visualKind);
@@ -3808,7 +4030,7 @@ export function DesignStep() {
                   size="small"
                   className={styles.plaqueHeadAction}
                   disabled={disabled || !selected || busy}
-                  onClick={() => void generatePlaque()}
+                  onClick={openPlaqueGenerate}
                 >
                   <Sparkle size={16} weight="fill" aria-hidden />
                   {busy ? "Генерируем…" : "Сгенерировать"}
@@ -4096,7 +4318,7 @@ export function DesignStep() {
               Сначала добавьте фото во вкладке Формат.
             </p>
           )}
-          {presetsPanel}
+          {overlayPresetsPanel}
           </EditorPane>
           )}
           </div>
@@ -4128,6 +4350,7 @@ export function DesignStep() {
         }
         open={replaceLinkOpen}
         onClose={closeReplaceLink}
+        closeButton
         footer={
           <>
             <Button variant="ghost" onClick={closeReplaceLink}>
@@ -4257,6 +4480,36 @@ export function DesignStep() {
           {presetToDelete ? ` «${presetToDelete.label}»` : ""}? Это нельзя отменить.
         </p>
       </Modal>
+
+      {plaqueGenerate ? (
+        <DesignCropModal
+          key={plaqueGenerate.imageUrl}
+          title="Сгенерировать плашку"
+          promptPlaceholder="Опишите, какую плашку сгенерировать"
+          imageUrl={plaqueGenerate.imageUrl}
+          formats={[
+            {
+              id: isMeme || isSlideshow ? "stories" : visualKind,
+              width: plaqueGenerate.width,
+              height: plaqueGenerate.height,
+            },
+          ]}
+          generation={{
+            prompt: plaqueGenerate.prompt,
+            busy,
+            onPromptChange: (nextPrompt) => {
+              setPlaqueGenerate((current) =>
+                current ? { ...current, prompt: nextPrompt } : current
+              );
+            },
+            onGenerate: (croppedUrl) => {
+              void finishGeneratedPlaque(plaqueGenerate.prompt, croppedUrl);
+            },
+          }}
+          onCancel={() => setPlaqueGenerate(null)}
+          onApply={() => setPlaqueGenerate(null)}
+        />
+      ) : null}
 
       {generateEdit ? (
         <DesignCropModal
