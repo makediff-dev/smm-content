@@ -803,7 +803,7 @@ function OverlayPresetsPanel({
           aria-expanded={open}
           onClick={() => setOpen((current) => !current)}
         >
-          <span>Пресеты подложки</span>
+          <span>Стили подложки</span>
           <CaretDown
             size={16}
             weight="bold"
@@ -815,7 +815,7 @@ function OverlayPresetsPanel({
         </button>
       </div>
       {open ? (
-        <ul className={styles.presetList} aria-label="Пресеты подложки">
+        <ul className={styles.presetList} aria-label="Стили подложки">
           {presets.map((preset) => (
             <li
               key={preset.id}
