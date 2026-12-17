@@ -20,6 +20,7 @@ import { WizardStepProvider } from "@/components/wizard/wizard-step-context";
 import { formatUsesCards } from "@/types";
 import { StepConfirmModal } from "@/components/shared/step-confirm-modal";
 import { useWizardAccess } from "@/hooks/use-wizard-access";
+import { useProjectsPersistReady } from "@/hooks/use-hydrate-wizard";
 import { useStepConfirmModal } from "@/hooks/use-step-confirm-modal";
 import { getWizardStepConfirmContent } from "@/lib/step-confirm";
 import { getInitialCardsPhaseForStage } from "@/lib/workflow-access";
@@ -54,6 +55,7 @@ export function ContentWizard({ projectId, contentId, step }: ContentWizardProps
   const content = getContentUnit(contentId);
   const stepOrder = useMemo(() => getStepOrderForFormat(format), [format]);
   const hydratedContentIdRef = useRef<string | null>(null);
+  const projectsReady = useProjectsPersistReady();
   const { readOnly, canEdit, currentStageLabel } = useWizardAccess(
     contentId,
     step
@@ -78,7 +80,7 @@ export function ContentWizard({ projectId, contentId, step }: ContentWizardProps
   };
 
   useEffect(() => {
-    if (!content) return;
+    if (!projectsReady || !content) return;
     if (hydratedContentIdRef.current === contentId) return;
 
     hydratedContentIdRef.current = contentId;
@@ -134,7 +136,7 @@ export function ContentWizard({ projectId, contentId, step }: ContentWizardProps
       buildStatus: content.status === "done" ? "done" : "idle",
       selectedCardId: content.cards[0]?.id ?? null,
     });
-  }, [contentId, projectId, content, task?.currentStage, initWizard]);
+  }, [projectsReady, contentId, projectId, content, task?.currentStage, initWizard]);
 
   useEffect(() => {
     if (task?.currentStage !== "designer") return;

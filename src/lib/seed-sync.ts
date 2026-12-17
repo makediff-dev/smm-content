@@ -17,9 +17,20 @@ export function mergeSeedWorkflowTasks(
 export function mergeSeedContentUnits(
   storedUnits: ContentUnit[] = []
 ): ContentUnit[] {
+  const storedById = new Map(storedUnits.map((unit) => [unit.id, unit]));
   const seedIds = new Set(SEED_CONTENT.map((unit) => unit.id));
+  const mergedSeed = SEED_CONTENT.map((seed) => {
+    const stored = storedById.get(seed.id);
+    if (!stored) return seed;
+    return {
+      ...seed,
+      ...stored,
+      id: seed.id,
+      projectId: stored.projectId || seed.projectId,
+    };
+  });
   const customUnits = storedUnits.filter((unit) => !seedIds.has(unit.id));
-  return [...SEED_CONTENT, ...customUnits];
+  return [...mergedSeed, ...customUnits];
 }
 
 export function mergeSeedQueue(storedTasks: QueueTask[] = []): QueueTask[] {

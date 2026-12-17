@@ -1,12 +1,28 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useWizardStore } from "@/stores/content-wizard-store";
+import { useProjectsStore } from "@/stores/projects-store";
 import { getDesignerSlides } from "@/lib/designer-slides";
 import { getInitialCardsPhaseForStage } from "@/lib/workflow-access";
 import { sourceFilesFromContent, sourceLinksFromContent } from "@/lib/source-fields";
 import { normalizePromptIds } from "@/lib/prompt-ids";
 import type { ContentUnit, WorkflowStage } from "@/types";
+
+export function useProjectsPersistReady() {
+  const [ready, setReady] = useState(() => useProjectsStore.persist.hasHydrated());
+
+  useEffect(() => {
+    if (ready) return;
+    const unsub = useProjectsStore.persist.onFinishHydration(() => {
+      setReady(true);
+    });
+    if (useProjectsStore.persist.hasHydrated()) setReady(true);
+    return unsub;
+  }, [ready]);
+
+  return ready;
+}
 
 export function useHydrateWizardFromContent(
   projectId: string,
@@ -17,9 +33,10 @@ export function useHydrateWizardFromContent(
 ) {
   const initWizard = useWizardStore((s) => s.initWizard);
   const hydratedContentIdRef = useRef<string | null>(null);
+  const projectsReady = useProjectsPersistReady();
 
   useEffect(() => {
-    if (!content) return;
+    if (!projectsReady || !content) return;
     const key = `${contentId}:${versionKey ?? "current"}`;
     if (hydratedContentIdRef.current === key) return;
 
@@ -71,5 +88,5 @@ export function useHydrateWizardFromContent(
       buildStatus: content.status === "done" ? "done" : "idle",
       selectedCardId: content.cards[0]?.id ?? null,
     });
-  }, [contentId, projectId, content, currentStage, versionKey, initWizard]);
+  }, [projectsReady, contentId, projectId, content, currentStage, versionKey, initWizard]);
 }

@@ -638,11 +638,11 @@ function StylePresetsPanel({
               key={preset.id}
               className={`${styles.presetRow} ${
                 activePreset === preset.id ? styles.presetRowOn : ""
-              }`}
+              } ${disabled || !canApply ? styles.presetRowDisabled : ""}`}
             >
               <PresetColorSwatch
                 color={layer?.color ?? "#ffffff"}
-                disabled={disabled}
+                disabled={disabled || !canApply}
                 onChange={(color) => onChangeColor(preset.id, color)}
               />
               <button
@@ -669,7 +669,7 @@ function StylePresetsPanel({
                 type="button"
                 className={`${styles.iconBtn} ${styles.iconBtnDanger}`}
                 aria-label={`Удалить пресет «${preset.label}»`}
-                disabled={disabled}
+                disabled={disabled || !canApply}
                 onClick={() => onDelete({ id: preset.id, label: preset.label })}
               >
                 <TrashIcon />
@@ -732,11 +732,11 @@ function PlaquePresetsPanel({
               key={preset.id}
               className={`${styles.presetRow} ${
                 activePreset === preset.id ? styles.presetRowOn : ""
-              }`}
+              } ${disabled || !canApply ? styles.presetRowDisabled : ""}`}
             >
               <PresetColorSwatch
                 color={preset.look.color}
-                disabled={disabled}
+                disabled={disabled || !canApply}
                 onChange={(color) => onChangeColor(preset.id, color)}
               />
               <button
@@ -759,7 +759,7 @@ function PlaquePresetsPanel({
                 type="button"
                 className={`${styles.iconBtn} ${styles.iconBtnDanger}`}
                 aria-label={`Удалить стиль «${preset.label}»`}
-                disabled={disabled}
+                disabled={disabled || !canApply}
                 onClick={() => onDelete({ id: preset.id, label: preset.label })}
               >
                 <TrashIcon />
@@ -821,11 +821,11 @@ function OverlayPresetsPanel({
               key={preset.id}
               className={`${styles.presetRow} ${
                 activePreset === preset.id ? styles.presetRowOn : ""
-              }`}
+              } ${disabled || !canApply ? styles.presetRowDisabled : ""}`}
             >
               <PresetColorSwatch
                 color={preset.overlay.color}
-                disabled={disabled}
+                disabled={disabled || !canApply}
                 onChange={(color) => onChangeColor(preset.id, color)}
               />
               <button
@@ -844,7 +844,7 @@ function OverlayPresetsPanel({
                 type="button"
                 className={`${styles.iconBtn} ${styles.iconBtnDanger}`}
                 aria-label={`Удалить пресет «${preset.label}»`}
-                disabled={disabled}
+                disabled={disabled || !canApply}
                 onClick={() => onDelete({ id: preset.id, label: preset.label })}
               >
                 <TrashIcon />
@@ -1277,6 +1277,7 @@ export function DesignStep() {
   const plaqueFileRef = useRef<HTMLInputElement>(null);
   const photoFileCardId = useRef<string | null>(null);
   const photoFileToLibrary = useRef(false);
+  const photoFileAddVisual = useRef(false);
   const drag = useRef<{ index: number; offsetX: number; offsetY: number } | null>(
     null
   );
@@ -1492,6 +1493,9 @@ export function DesignStep() {
   const applyVisualKind = (kind: VisualKind) => {
     setVisualKind(kind);
     setFrameFormat(cropForVisualKind(kind));
+    const inKind = cards.filter((card) => visualKindOf(card) === kind);
+    const keep = inKind.find((card) => card.id === selectedId);
+    setSelectedId(keep?.id ?? inKind[0]?.id ?? "");
   };
 
   const formatSpec = (kind: VisualKind) =>
@@ -1526,14 +1530,11 @@ export function DesignStep() {
 
   const addVisual = () => {
     if (disabled || cards.length >= MAX_CARDS_COUNT) return;
-    const card = makeVisualCard();
-    replaceCards([...cards, card]);
-    setSelectedId(card.id);
-    setActiveIndex(0);
-    applyVisualKind(visualKind);
+    setPhotoMenuId(null);
     photoFileToLibrary.current = false;
-    photoFileCardId.current = card.id;
-    if (photoFileRef.current) photoFileRef.current.multiple = false;
+    photoFileCardId.current = null;
+    photoFileAddVisual.current = true;
+    if (photoFileRef.current) photoFileRef.current.multiple = true;
     photoFileRef.current?.click();
   };
 
@@ -1545,8 +1546,9 @@ export function DesignStep() {
     seed: contentId ?? sourceUrl,
     format,
   });
+  const kindCards = cards.filter((card) => visualKindOf(card) === visualKind);
   const selected =
-    cards.find((card) => card.id === selectedId) ?? cards[0];
+    kindCards.find((card) => card.id === selectedId) ?? kindCards[0];
   const canvasSelected =
     isMeme || isSlideshow || editorTab !== "format" || !selected
       ? selected
@@ -2570,17 +2572,15 @@ export function DesignStep() {
     setPhotoMenuId(null);
     photoFileCardId.current = null;
     photoFileToLibrary.current = true;
+    photoFileAddVisual.current = false;
     if (photoFileRef.current) photoFileRef.current.multiple = true;
     photoFileRef.current?.click();
   };
 
   const openReplaceFile = (cardId?: string) => {
     photoFileToLibrary.current = false;
+    photoFileAddVisual.current = false;
     if (photoFileRef.current) photoFileRef.current.multiple = false;
-    if (cards.length === 0) {
-      addVisual();
-      return;
-    }
     const inKind = cards.filter((item) => visualKindOf(item) === visualKind);
     const targetId =
       (cardId && cards.some((card) => card.id === cardId) ? cardId : "") ||
@@ -2599,13 +2599,38 @@ export function DesignStep() {
     const files = list ? Array.from(list) : [];
     const cardId = photoFileCardId.current;
     const toLibrary = photoFileToLibrary.current;
+    const addNew = photoFileAddVisual.current;
     photoFileCardId.current = null;
     photoFileToLibrary.current = false;
+    photoFileAddVisual.current = false;
     if (photoFileRef.current) {
       photoFileRef.current.value = "";
       photoFileRef.current.multiple = false;
     }
     if (files.length === 0) return;
+    if (addNew) {
+      const room =
+        MAX_CARDS_COUNT - useWizardStore.getState().cards.length;
+      files.slice(0, Math.max(0, room)).forEach((file, index) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (typeof reader.result !== "string") return;
+          const latest = useWizardStore.getState().cards;
+          if (latest.length >= MAX_CARDS_COUNT) return;
+          const card = makeVisualCard({
+            id: `card-visual-${Date.now()}-${index}`,
+            imageUrl: reader.result,
+            status: "ready",
+          });
+          replaceCards([...latest, card]);
+          setSelectedId(card.id);
+          setActiveIndex(0);
+          applyVisualKind(visualKind);
+        };
+        reader.readAsDataURL(file);
+      });
+      return;
+    }
     if (toLibrary || !cardId) {
       files.forEach((file) => {
         const reader = new FileReader();
@@ -2813,7 +2838,7 @@ export function DesignStep() {
     <StylePresetsPanel
       title={editorTab === "layers" ? "Стили текста" : "Пресеты"}
       disabled={disabled}
-      canApply={Boolean(selected)}
+      canApply={Boolean(selected && hasPhoto)}
       presets={presets}
       activePreset={activePreset}
       onApply={requestPreset}
@@ -2824,7 +2849,7 @@ export function DesignStep() {
   const plaquePresetsPanel = (
     <PlaquePresetsPanel
       disabled={disabled}
-      canApply={Boolean(selected && plaques.length)}
+      canApply={Boolean(selected && hasPhoto)}
       presets={plaquePresets}
       activePreset={activePlaquePreset}
       onApply={requestPlaquePreset}
@@ -3560,13 +3585,13 @@ export function DesignStep() {
                 disabled={disabled || cards.length >= MAX_CARDS_COUNT}
                 onClick={addVisual}
               >
-                <span className={styles.visualThumb}>
-                  <span className={`${styles.visualThumbFrame} ${styles.visualAddThumb}`}>
-                    <Plus size={22} weight="bold" aria-hidden />
-                  </span>
-                </span>
-                <span className={styles.visualMeta}>
+                <span className={`${styles.visualThumb} ${styles.visualAddThumb}`} aria-hidden />
+                <span className={`${styles.visualMeta} ${styles.visualAddMeta}`} aria-hidden>
                   <span className={styles.visualName}>Добавить визуал</span>
+                </span>
+                <span className={styles.visualAddContent}>
+                  <Plus size={40} weight="bold" aria-hidden />
+                  <span className={styles.visualAddLabel}>Добавить визуал</span>
                 </span>
               </button>
             </li>
@@ -4023,6 +4048,7 @@ export function DesignStep() {
           <EditorPane
             title="Плашка"
             extra={
+              hasPhoto ? (
               <div className={styles.plaqueHeadActions}>
                 <Button
                   type="button"
@@ -4047,8 +4073,11 @@ export function DesignStep() {
                   Загрузить плашку
                 </Button>
               </div>
+              ) : null
             }
           >
+            {hasPhoto ? (
+              <>
             <div className={styles.plaquePick}>
                 <Select
                   label="Плашка"
@@ -4165,6 +4194,12 @@ export function DesignStep() {
                   onChange={(opacity) => patchActivePlaque({ opacity })}
                 />
               </div>
+              </>
+            ) : (
+              <p className={styles.hint}>
+                Сначала добавьте фото во вкладке Формат.
+              </p>
+            )}
           {plaquePresetsPanel}
           </EditorPane>
           )}
