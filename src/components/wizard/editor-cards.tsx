@@ -1,21 +1,38 @@
 "use client";
 
-import { Sparkle } from "@phosphor-icons/react";
+import { useRef, useState } from "react";
+import { LinkSimple, Sparkle, Trash, UploadSimple } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Modal } from "@/components/ui/modal";
+import { Select } from "@/components/ui/select";
 import { useWizardStepDisabled } from "@/components/wizard/wizard-step-context";
-import { getMockCards, getMockCardsRegenerated } from "@/lib/mock-wizard-data";
+import {
+  getMockCards,
+  getMockCardsRegenerated,
+  getMockExtractionData,
+} from "@/lib/mock-wizard-data";
+import { extractedPagePhotoUrls } from "@/lib/workspace-generation";
 import { generateId, simulateTask } from "@/lib/simulate-generation";
 import { useAuthStore } from "@/stores/auth-store";
 import { useProjectsStore } from "@/stores/projects-store";
 import { useWizardStore } from "@/stores/content-wizard-store";
 import {
-  COPYRIGHT_MAX_LENGTH,
   MAX_CARDS_COUNT,
   TITLE_MAX_LENGTH,
   type Card,
 } from "@/types";
 import styles from "./wizard.module.css";
 import editorStyles from "./editor-cards.module.css";
+
+function readImageFile(file: File) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ""));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
 
 export function EditorCards() {
   const disabled = useWizardStepDisabled();
@@ -43,6 +60,13 @@ export function EditorCards() {
     setField("cards", next);
     if (contentId) updateContentUnit(contentId, { cards: next });
   };
+
+  const fileRef = useRef<HTMLInputElement>(null);
+  const fileCardId = useRef<string | null>(null);
+  const [linkCardId, setLinkCardId] = useState<string | null>(null);
+  const [linkValue, setLinkValue] = useState("");
+  const [linkKind, setLinkKind] = useState<"page" | "photo">("photo");
+  const [linkBusy, setLinkBusy] = useState(false);
 
   const generate = async (count: number, extra = "") => {
     if (disabled || isGenerating) return;
@@ -76,6 +100,72 @@ export function EditorCards() {
     persist(cards.map((card) => (card.id === id ? { ...card, ...patch } : card)));
   };
 
+  const persistPhotos = (images: string[]) => {
+    setField("extractedImages", images);
+    if (contentId) updateContentUnit(contentId, { extractedImages: images });
+  };
+
+  const appendPhotos = (urls: string[]) => {
+    const extra = urls.filter(Boolean);
+    if (extra.length === 0) return;
+    const current = useWizardStore.getState().extractedImages;
+    persistPhotos([...current, ...extra.filter((item) => !current.includes(item))]);
+  };
+
+  const closeCardLink = () => {
+    setLinkCardId(null);
+    setLinkValue("");
+    setLinkKind("photo");
+    setLinkBusy(false);
+  };
+
+  const openCardLink = (id: string) => {
+    const current = cards.find((card) => card.id === id)?.imageUrl ?? "";
+    setLinkCardId(id);
+    setLinkKind("photo");
+    setLinkValue(/^https?:\/\//i.test(current) ? current : "");
+  };
+
+  const confirmCardLink = async () => {
+    const url = linkValue.trim();
+    if (!linkCardId || !/^https?:\/\//i.test(url) || linkBusy) return;
+    if (linkKind === "page") {
+      setLinkBusy(true);
+      await simulateTask(() => undefined, ["queued", "in_progress"], 500);
+      const mock = getMockExtractionData(format);
+      const seeds =
+        mock.images.length > 0 ? mock.images : ["img-a", "img-b", "img-c", "img-d"];
+      const pulled = extractedPagePhotoUrls(seeds, contentId || url, format);
+      appendPhotos(pulled);
+      setField("sourceUrl", url);
+      setField("sourceType", "url");
+      setField("extractedTitle", mock.title);
+      setField("extractedText", mock.text);
+      if (contentId) {
+        updateContentUnit(contentId, {
+          sourceUrl: url,
+          sourceType: "url",
+          extractedTitle: mock.title,
+          extractedText: mock.text,
+        });
+      }
+      closeCardLink();
+      return;
+    }
+    patchCard(linkCardId, { imageUrl: url, status: "ready" });
+    appendPhotos([url]);
+    closeCardLink();
+  };
+
+  const openCardFile = (id: string) => {
+    fileCardId.current = id;
+    if (fileRef.current) {
+      fileRef.current.value = "";
+      fileRef.current.multiple = true;
+    }
+    fileRef.current?.click();
+  };
+
   const move = (index: number, delta: number) => {
     const target = index + delta;
     if (target < 0 || target >= cards.length) return;
@@ -88,7 +178,9 @@ export function EditorCards() {
     <section className={editorStyles.block} aria-label="Карточки">
       <h2 className={editorStyles.heading}>Заголовки карточек</h2>
       <p className={editorStyles.subtitle}>
-        Сгенерируйте короткие заголовки, поправьте текст, уберите лишние или добавьте свои
+        Сгенерируйте короткие заголовки, поправьте текст, уберите лишние или
+        добавьте свои. Чтобы сгенерировать заголовки, нужен текст поста или
+        источник.
       </p>
 
       <div className={styles.fields}>
@@ -113,23 +205,11 @@ export function EditorCards() {
                 if (contentId) updateContentUnit(contentId, { cardsCount: count });
               }}
             />
-            <Button
-              type="button"
-              variant="primary"
-              disabled={disabled || isGenerating || !hasMaterial}
-              onClick={() => generate(cardsCount)}
-            >
-              <Sparkle size={16} weight="fill" aria-hidden />
-              {isGenerating
-                ? "Генерация…"
-                : cards.length > 0
-                  ? "Сгенерировать заново"
-                  : "Сгенерировать заголовки"}
-            </Button>
             {cards.length > 0 && (
-              <button
+              <Button
                 type="button"
-                className={editorStyles.ghost}
+                variant="secondary"
+                className={editorStyles.countAction}
                 disabled={disabled || cards.length >= MAX_CARDS_COUNT}
                 onClick={() => {
                   const card: Card = {
@@ -143,15 +223,24 @@ export function EditorCards() {
                 }}
               >
                 Добавить карточку
-              </button>
+              </Button>
             )}
+            <Button
+              type="button"
+              variant="primary"
+              className={editorStyles.countAction}
+              disabled={disabled || isGenerating || !hasMaterial}
+              onClick={() => generate(cardsCount)}
+            >
+              <Sparkle size={16} weight="fill" aria-hidden />
+              {isGenerating
+                ? "Генерация…"
+                : cards.length > 0
+                  ? "Сгенерировать заново"
+                  : "Сгенерировать заголовки"}
+            </Button>
           </div>
         </div>
-        {!hasMaterial && (
-          <p className={editorStyles.subtitle}>
-            Чтобы сгенерировать заголовки, нужен текст поста или источник
-          </p>
-        )}
       </div>
 
       {cards.length > 0 && (
@@ -163,11 +252,11 @@ export function EditorCards() {
           >
             {cards.map((card, index) => (
               <li key={card.id} className={`${editorStyles.phraseRow} ${editorStyles.phraseRowStack}`}>
-                <span className={editorStyles.labelHeadline}>Заголовок</span>
-                <span className={editorStyles.labelCopyright}>Копирайт</span>
+                <span className={editorStyles.labelHeadline}>Текст</span>
+                <span className={editorStyles.labelPhoto}>Изображения</span>
                 <span className={editorStyles.phraseIndex}>#{index + 1}</span>
                 <label className={`${editorStyles.inputWrap} ${editorStyles.headlineField}`}>
-                  <span className={editorStyles.srOnly}>Заголовок</span>
+                  <span className={editorStyles.srOnly}>Текст</span>
                   <input
                     className={editorStyles.input}
                     value={card.shortText}
@@ -179,22 +268,45 @@ export function EditorCards() {
                     }
                   />
                 </label>
-                <label className={`${editorStyles.inputWrap} ${editorStyles.copyrightField}`}>
-                  <span className={editorStyles.srOnly}>Копирайт</span>
-                  <input
-                    className={editorStyles.input}
-                    value={card.copyright}
-                    placeholder={copyright}
-                    maxLength={COPYRIGHT_MAX_LENGTH}
-                    disabled={disabled}
-                    onChange={(event) =>
-                      patchCard(card.id, { copyright: event.target.value })
-                    }
-                  />
-                  <span className={editorStyles.counter}>
-                    {card.copyright.length}/{COPYRIGHT_MAX_LENGTH}
-                  </span>
-                </label>
+                <div className={editorStyles.photoActions}>
+                  <div className={editorStyles.photoActionRow}>
+                    <button
+                      type="button"
+                      className={editorStyles.photoAction}
+                      disabled={disabled}
+                      onClick={() => openCardLink(card.id)}
+                    >
+                      <LinkSimple size={16} weight="regular" aria-hidden />
+                      Добавить по ссылке
+                    </button>
+                    <button
+                      type="button"
+                      className={editorStyles.photoAction}
+                      disabled={disabled}
+                      onClick={() => openCardFile(card.id)}
+                    >
+                      <UploadSimple size={16} weight="regular" aria-hidden />
+                      Загрузить с компьютера
+                    </button>
+                  </div>
+                  {card.imageUrl ? (
+                    <span className={editorStyles.cardPhoto}>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={card.imageUrl} alt="" />
+                      <button
+                        type="button"
+                        className={editorStyles.cardPhotoDelete}
+                        aria-label="Удалить фотографию"
+                        disabled={disabled}
+                        onClick={() =>
+                          patchCard(card.id, { imageUrl: undefined, status: "needs_edit" })
+                        }
+                      >
+                        <Trash size={14} weight="bold" />
+                      </button>
+                    </span>
+                  ) : null}
+                </div>
                 <div className={editorStyles.phraseControls}>
                   <button
                     type="button"
@@ -236,6 +348,73 @@ export function EditorCards() {
           )}
         </>
       )}
+
+      <input
+        ref={fileRef}
+        type="file"
+        accept="image/*"
+        multiple
+        className={editorStyles.fileHidden}
+        onChange={(event) => {
+          const files = event.target.files ? Array.from(event.target.files) : [];
+          const id = fileCardId.current;
+          event.target.value = "";
+          fileCardId.current = null;
+          if (files.length === 0) return;
+          void Promise.all(files.map(readImageFile)).then((urls) => {
+            appendPhotos(urls);
+            if (id && urls[0]) patchCard(id, { imageUrl: urls[0], status: "ready" });
+          });
+        }}
+      />
+
+      <Modal
+        title={
+          linkKind === "page"
+            ? "Добавить по ссылке"
+            : cards.find((card) => card.id === linkCardId)?.imageUrl
+              ? "Заменить фото по ссылке"
+              : "Добавить фото по ссылке"
+        }
+        open={Boolean(linkCardId)}
+        onClose={closeCardLink}
+        closeButton
+        footer={
+          <>
+            <Button variant="ghost" onClick={closeCardLink}>
+              Отмена
+            </Button>
+            <Button
+              disabled={linkBusy || !/^https?:\/\//i.test(linkValue.trim())}
+              onClick={() => void confirmCardLink()}
+            >
+              {linkBusy ? "Подставляем…" : "Подставить"}
+            </Button>
+          </>
+        }
+      >
+        <div className={editorStyles.linkModalFields}>
+          <Select
+            label="Тип ссылки"
+            value={linkKind}
+            options={[
+              { value: "page", label: "Ссылка на страницу" },
+              { value: "photo", label: "Ссылка на фото" },
+            ]}
+            onChange={(event) =>
+              setLinkKind(event.target.value === "page" ? "page" : "photo")
+            }
+          />
+          <Input
+            label={
+              linkKind === "page" ? "Ссылка на страницу" : "Ссылка на фото"
+            }
+            value={linkValue}
+            placeholder="https://"
+            onChange={(event) => setLinkValue(event.target.value)}
+          />
+        </div>
+      </Modal>
     </section>
   );
 }

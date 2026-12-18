@@ -4108,9 +4108,7 @@ export function DesignStep() {
                 </Range>
               </div>
             </div>
-          ) : (
-            <p className={styles.hint}>Выберите текст на кадре или добавьте новый</p>
-          )}
+          ) : null}
 
           <div className={styles.presetFold}>
             <div className={styles.presetFoldHead}>

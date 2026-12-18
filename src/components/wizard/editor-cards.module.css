@@ -29,6 +29,12 @@
   flex-shrink: 0;
 }
 
+.countAction {
+  min-height: 40px;
+  height: 40px;
+  box-sizing: border-box;
+}
+
 .heading {
   font-family: var(--font-heading);
   font-size: 18px;
@@ -59,14 +65,16 @@
 
 .phraseRow {
   display: grid;
-  grid-template-columns: auto minmax(0, 1.6fr) minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   grid-template-areas:
-    ". headline-label copyright-label ."
-    "index headline copyright controls";
+    ". headline-label ."
+    "index headline controls"
+    ". photo-label ."
+    ". photo .";
   align-items: center;
   column-gap: 10px;
-  row-gap: 6px;
-  padding: 10px 12px;
+  row-gap: 4px;
+  padding: 18px 12px;
   border-radius: var(--radius-lg);
   background: var(--bg-muted);
 }
@@ -79,7 +87,7 @@
 }
 
 .labelHeadline,
-.labelCopyright {
+.labelPhoto {
   color: var(--text-muted);
   font-size: 13px;
   font-weight: 500;
@@ -89,8 +97,9 @@
   grid-area: headline-label;
 }
 
-.labelCopyright {
-  grid-area: copyright-label;
+.labelPhoto {
+  grid-area: photo-label;
+  margin-top: 10px;
 }
 
 .inputWrap {
@@ -104,8 +113,145 @@
   grid-area: headline;
 }
 
-.copyrightField {
-  grid-area: copyright;
+.photoActions {
+  grid-area: photo;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.photoActionRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.photoAction {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  box-sizing: border-box;
+  min-height: 40px;
+  height: 40px;
+  padding: 10px 20px;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: var(--bg-white);
+  color: var(--text);
+  font-family: var(--font-heading);
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.photoAction:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.photoAction:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.cardPhoto {
+  position: relative;
+  display: block;
+  width: 104px;
+  height: 104px;
+  overflow: hidden;
+  border-radius: 16px;
+  background: var(--bg-white);
+}
+
+.cardPhoto img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.cardPhotoDelete {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: var(--bg-white);
+  color: #8a3a48;
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+}
+
+.cardPhotoDelete:hover:not(:disabled) {
+  background: #f8ecee;
+  color: #7a2434;
+}
+
+.cardPhotoDelete:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.sourcePhotos {
+  margin-top: 16px;
+}
+
+.sourcePhotosLabel {
+  margin-bottom: 8px;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.sourcePhotoList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  list-style: none;
+}
+
+.sourcePhotoItem {
+  overflow: hidden;
+}
+
+.sourcePhoto {
+  width: 104px;
+  height: 104px;
+  overflow: hidden;
+  background: var(--bg-muted);
+}
+
+.sourcePhoto img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.linkModalFields {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.fileHidden {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  opacity: 0;
 }
 
 .srOnly {
@@ -136,10 +282,6 @@
   font: inherit;
   outline: none;
   box-shadow: var(--field-ring);
-}
-
-.copyrightField .input {
-  padding-right: 44px;
 }
 
 .input:focus {
@@ -264,8 +406,8 @@
   grid-template-areas:
     ". headline-label ."
     "index headline controls"
-    ". copyright-label ."
-    ". copyright .";
+    ". photo-label ."
+    ". photo .";
 }
 
 @container (max-width: 680px) {
@@ -274,8 +416,8 @@
     grid-template-areas:
       ". headline-label ."
       "index headline controls"
-      ". copyright-label ."
-      ". copyright .";
+      ". photo-label ."
+      ". photo .";
   }
 }
 
