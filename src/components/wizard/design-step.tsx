@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type DragEvent as ReactDragEvent,
   type MouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
@@ -18,14 +19,14 @@ import {
   BoundingBox,
   CaretDown,
   DotsThree,
+  Eye,
+  EyeSlash,
+  FloppyDisk,
   Hand,
-  InstagramLogo,
   LinkSimple,
   Minus,
   Plus,
   Sparkle,
-  SquaresFour,
-  TelegramLogo,
   TextAlignCenter,
   TextAlignLeft,
   TextAlignRight,
@@ -117,6 +118,16 @@ const VISUAL_KINDS: {
   { id: "telegram", label: "ТГ", width: 1000, height: 700 },
   { id: "stories", label: "Сторис", width: 1080, height: 1920 },
 ];
+
+function otherVisualKinds(kind: VisualKind) {
+  return VISUAL_KINDS.filter((item) => item.id !== kind);
+}
+
+function copyKindLabel(kind: VisualKind) {
+  if (kind === "telegram") return "Скопировать в ТГ";
+  if (kind === "stories") return "Скопировать в сторис";
+  return "Скопировать в посты";
+}
 
 function visualKindOf(card: Card): VisualKind {
   if (card.visualKind) return card.visualKind;
@@ -261,17 +272,13 @@ function TrashIcon() {
   );
 }
 
-function StoriesLogo() {
+const LIBRARY_PHOTO_TYPE = "application/x-smm-library-photo";
+
+function libraryPhotoFromDrag(event: ReactDragEvent) {
   return (
-    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" aria-hidden>
-      <circle cx="12" cy="12" r="4.15" fill="currentColor" />
-      <path
-        d="M12 3.35a8.65 8.65 0 1 1-6.5 2.95"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-      />
-    </svg>
+    event.dataTransfer.getData(LIBRARY_PHOTO_TYPE) ||
+    event.dataTransfer.getData("text/uri-list").split("\n")[0]?.trim() ||
+    event.dataTransfer.getData("text/plain")
   );
 }
 
@@ -283,13 +290,15 @@ type FoldKey = "format" | "layers" | "plaque" | "gradient";
 
 const EDITOR_TABS: { key: FoldKey; label: string }[] = [
   { key: "format", label: "Формат" },
-  { key: "layers", label: "Текст" },
   { key: "plaque", label: "Плашка" },
+  { key: "layers", label: "Текст" },
   { key: "gradient", label: "Подложка" },
 ];
 
 const PRESET_FRAME = { width: 1080, height: 1080 };
 const PRESET_FALLBACK_TEXT = "Текст";
+
+const SAFE_FIELD_INSET = 0.035;
 
 function layerTextForPreset(card: Card, layer?: TextLayer) {
   if (layer?.text?.trim()) return layer.text;
@@ -588,26 +597,74 @@ function presetLayerLook(layer: TextLayer | undefined): CSSProperties {
   };
 }
 
-function StylePresetsPanel({
-  title = "Пресеты",
-  disabled,
-  canApply,
-  presets,
-  activePreset,
-  onApply,
-  onChangeColor,
-  onDelete,
+const PRESET_STORAGE = {
+  text: "smm-content.design-presets.text",
+  plaque: "smm-content.design-presets.plaque",
+  overlay: "smm-content.design-presets.overlay",
+} as const;
+
+type SavePresetKind = "text" | "plaque" | "overlay";
+
+function readStoredPresets<T>(key: string, fallback: T[]): T[] {
+  if (typeof window === "undefined") return fallback;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? (parsed as T[]) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeStoredPresets(key: string, value: unknown) {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    /* ignore quota */
+  }
+}
+
+function nextPresetName(prefix: string, labels: string[]) {
+  const taken = new Set(labels);
+  let index = 1;
+  while (taken.has(`${prefix} ${index}`)) index += 1;
+  return `${prefix} ${index}`;
+}
+
+function lookOfPlaque(plaque: CardPlaque): PlaqueStyleLook {
+  return {
+    color: plaque.color,
+    opacity: plaque.opacity,
+    blur: plaque.blur,
+    brightness: plaque.brightness,
+    tint: plaque.tint,
+    lighting: plaque.lighting,
+    hardness: plaque.hardness,
+    strength: plaque.strength,
+  };
+}
+
+function PresetFold({
+  title,
+  canSave,
+  saveDisabled,
+  onSave,
+  revealKey,
+  children,
 }: {
-  title?: string;
-  disabled: boolean;
-  canApply: boolean;
-  presets: Array<{ id: string; label: string; design: CardDesign }>;
-  activePreset: string | null;
-  onApply: (design: CardDesign, id: string) => void;
-  onChangeColor: (id: string, color: string) => void;
-  onDelete: (preset: { id: string; label: string }) => void;
+  title: string;
+  canSave: boolean;
+  saveDisabled: boolean;
+  onSave: () => void;
+  revealKey: number;
+  children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    if (revealKey) setOpen(true);
+  }, [revealKey]);
 
   return (
     <div className={styles.presetFold}>
@@ -628,8 +685,54 @@ function StylePresetsPanel({
             }`}
           />
         </button>
+        <button
+          type="button"
+          className={`${styles.iconBtn} ${styles.shadowFoldEye} ${styles.presetFoldSave}`}
+          aria-label="Сохранить пресет"
+          disabled={saveDisabled || !canSave}
+          onClick={onSave}
+        >
+          <FloppyDisk size={20} weight="regular" aria-hidden />
+        </button>
       </div>
-      {open ? (
+      {open ? children : null}
+    </div>
+  );
+}
+
+function StylePresetsPanel({
+  title = "Пресеты",
+  disabled,
+  canApply,
+  canSave,
+  revealKey,
+  presets,
+  activePreset,
+  onApply,
+  onChangeColor,
+  onDelete,
+  onSave,
+}: {
+  title?: string;
+  disabled: boolean;
+  canApply: boolean;
+  canSave: boolean;
+  revealKey: number;
+  presets: Array<{ id: string; label: string; design: CardDesign }>;
+  activePreset: string | null;
+  onApply: (design: CardDesign, id: string) => void;
+  onChangeColor: (id: string, color: string) => void;
+  onDelete: (preset: { id: string; label: string }) => void;
+  onSave: () => void;
+}) {
+  return (
+    <PresetFold
+      title={title}
+      canSave={canSave}
+      saveDisabled={disabled}
+      onSave={onSave}
+      revealKey={revealKey}
+    >
         <ul className={styles.presetList} aria-label={title}>
           {presets.map((preset) => {
             const layer = preset.design.layers[0];
@@ -669,7 +772,7 @@ function StylePresetsPanel({
                 type="button"
                 className={`${styles.iconBtn} ${styles.iconBtnDanger}`}
                 aria-label={`Удалить пресет «${preset.label}»`}
-                disabled={disabled || !canApply}
+                disabled={disabled}
                 onClick={() => onDelete({ id: preset.id, label: preset.label })}
               >
                 <TrashIcon />
@@ -681,51 +784,41 @@ function StylePresetsPanel({
             <li className={styles.hint}>Пресеты удалены</li>
           ) : null}
         </ul>
-      ) : null}
-    </div>
+    </PresetFold>
   );
 }
 
 function PlaquePresetsPanel({
   disabled,
   canApply,
+  canSave,
+  revealKey,
   presets,
   activePreset,
   onApply,
   onChangeColor,
   onDelete,
+  onSave,
 }: {
   disabled: boolean;
   canApply: boolean;
+  canSave: boolean;
+  revealKey: number;
   presets: Array<{ id: string; label: string; look: PlaqueStyleLook }>;
   activePreset: string | null;
   onApply: (look: PlaqueStyleLook, id: string) => void;
   onChangeColor: (id: string, color: string) => void;
   onDelete: (preset: { id: string; label: string }) => void;
+  onSave: () => void;
 }) {
-  const [open, setOpen] = useState(false);
-
   return (
-    <div className={styles.presetFold}>
-      <div className={styles.presetFoldHead}>
-        <button
-          type="button"
-          className={styles.presetFoldToggle}
-          aria-expanded={open}
-          onClick={() => setOpen((current) => !current)}
-        >
-          <span>Стили плашки</span>
-          <CaretDown
-            size={16}
-            weight="bold"
-            aria-hidden
-            className={`${styles.presetFoldCaret} ${
-              open ? "" : styles.presetFoldCaretClosed
-            }`}
-          />
-        </button>
-      </div>
-      {open ? (
+    <PresetFold
+      title="Стили плашки"
+      canSave={canSave}
+      saveDisabled={disabled}
+      onSave={onSave}
+      revealKey={revealKey}
+    >
         <ul className={styles.presetList} aria-label="Стили плашки">
           {presets.map((preset) => (
             <li
@@ -759,7 +852,7 @@ function PlaquePresetsPanel({
                 type="button"
                 className={`${styles.iconBtn} ${styles.iconBtnDanger}`}
                 aria-label={`Удалить стиль «${preset.label}»`}
-                disabled={disabled || !canApply}
+                disabled={disabled}
                 onClick={() => onDelete({ id: preset.id, label: preset.label })}
               >
                 <TrashIcon />
@@ -770,51 +863,41 @@ function PlaquePresetsPanel({
             <li className={styles.hint}>Стили удалены</li>
           ) : null}
         </ul>
-      ) : null}
-    </div>
+    </PresetFold>
   );
 }
 
 function OverlayPresetsPanel({
   disabled,
   canApply,
+  canSave,
+  revealKey,
   presets,
   activePreset,
   onApply,
   onChangeColor,
   onDelete,
+  onSave,
 }: {
   disabled: boolean;
   canApply: boolean;
+  canSave: boolean;
+  revealKey: number;
   presets: Array<{ id: string; label: string; overlay: PhotoGradient }>;
   activePreset: string | null;
   onApply: (overlay: PhotoGradient, id: string) => void;
   onChangeColor: (id: string, color: string) => void;
   onDelete: (preset: { id: string; label: string }) => void;
+  onSave: () => void;
 }) {
-  const [open, setOpen] = useState(false);
-
   return (
-    <div className={styles.presetFold}>
-      <div className={styles.presetFoldHead}>
-        <button
-          type="button"
-          className={styles.presetFoldToggle}
-          aria-expanded={open}
-          onClick={() => setOpen((current) => !current)}
-        >
-          <span>Стили подложки</span>
-          <CaretDown
-            size={16}
-            weight="bold"
-            aria-hidden
-            className={`${styles.presetFoldCaret} ${
-              open ? "" : styles.presetFoldCaretClosed
-            }`}
-          />
-        </button>
-      </div>
-      {open ? (
+    <PresetFold
+      title="Стили подложки"
+      canSave={canSave}
+      saveDisabled={disabled}
+      onSave={onSave}
+      revealKey={revealKey}
+    >
         <ul className={styles.presetList} aria-label="Стили подложки">
           {presets.map((preset) => (
             <li
@@ -844,7 +927,7 @@ function OverlayPresetsPanel({
                 type="button"
                 className={`${styles.iconBtn} ${styles.iconBtnDanger}`}
                 aria-label={`Удалить пресет «${preset.label}»`}
-                disabled={disabled || !canApply}
+                disabled={disabled}
                 onClick={() => onDelete({ id: preset.id, label: preset.label })}
               >
                 <TrashIcon />
@@ -855,8 +938,7 @@ function OverlayPresetsPanel({
             <li className={styles.hint}>Пресеты удалены</li>
           ) : null}
         </ul>
-      ) : null}
-    </div>
+    </PresetFold>
   );
 }
 
@@ -1257,15 +1339,30 @@ export function DesignStep() {
   const [stageSize, setStageSize] = useState({ width: 1080, height: 1080 });
   const [displayWidth, setDisplayWidth] = useState(0);
   const [activePreset, setActivePreset] = useState<string | null>(null);
-  const [presets, setPresets] = useState(() => STYLE_PRESETS);
-  const [plaquePresets, setPlaquePresets] = useState(() => PLAQUE_STYLE_PRESETS);
+  const [presets, setPresets] = useState(() =>
+    readStoredPresets(PRESET_STORAGE.text, STYLE_PRESETS)
+  );
+  const [plaquePresets, setPlaquePresets] = useState(() =>
+    readStoredPresets(PRESET_STORAGE.plaque, PLAQUE_STYLE_PRESETS)
+  );
   const [activePlaquePreset, setActivePlaquePreset] = useState<string | null>(
     null
   );
-  const [overlayPresets, setOverlayPresets] = useState(() => OVERLAY_STYLE_PRESETS);
+  const [overlayPresets, setOverlayPresets] = useState(() =>
+    readStoredPresets(PRESET_STORAGE.overlay, OVERLAY_STYLE_PRESETS)
+  );
   const [activeOverlayPreset, setActiveOverlayPreset] = useState<string | null>(
     null
   );
+  const [savePreset, setSavePreset] = useState<{
+    kind: SavePresetKind;
+    name: string;
+  } | null>(null);
+  const [presetReveal, setPresetReveal] = useState({
+    text: 0,
+    plaque: 0,
+    overlay: 0,
+  });
   const [pendingApply, setPendingApply] = useState<PendingApply | null>(null);
   const [presetToDelete, setPresetToDelete] = useState<{
     id: string;
@@ -1293,13 +1390,8 @@ export function DesignStep() {
     null
   );
   const photoMenuRef = useRef<HTMLDivElement>(null);
-  const [pagePhotoMenuKey, setPagePhotoMenuKey] = useState<string | null>(null);
-  const [pagePhotoMenuPos, setPagePhotoMenuPos] = useState<{
-    top: number;
-    left: number;
-  } | null>(null);
-  const pagePhotoMenuRef = useRef<HTMLDivElement>(null);
   const [pagePhotoToDelete, setPagePhotoToDelete] = useState<number | null>(null);
+  const [photoDropId, setPhotoDropId] = useState<string | null>(null);
   const [visualToDelete, setVisualToDelete] = useState<string | null>(null);
   const [replaceLinkCardId, setReplaceLinkCardId] = useState<string | null>(null);
   const [replaceLinkOpen, setReplaceLinkOpen] = useState(false);
@@ -1323,6 +1415,8 @@ export function DesignStep() {
   const [photoMoveOn, setPhotoMoveOn] = useState(false);
   const [shadowFoldOpen, setShadowFoldOpen] = useState(false);
   const [showSafeFields, setShowSafeFields] = useState(false);
+  const [safeZoneNotice, setSafeZoneNotice] = useState(false);
+  const [safeZoneNoticeHidden, setSafeZoneNoticeHidden] = useState(false);
   const photoPan = useRef<{
     pointerId: number;
     x: number;
@@ -1393,67 +1487,6 @@ export function DesignStep() {
       document.removeEventListener("keydown", onKey);
     };
   }, [photoMenuId]);
-
-  useLayoutEffect(() => {
-    if (!pagePhotoMenuKey) {
-      setPagePhotoMenuPos(null);
-      return;
-    }
-
-    const place = () => {
-      const trigger = document.querySelector(
-        `[data-page-photo-menu="${pagePhotoMenuKey}"] [data-page-photo-more]`
-      );
-      if (!(trigger instanceof HTMLElement)) return;
-      const rect = trigger.getBoundingClientRect();
-      const menu = pagePhotoMenuRef.current;
-      const width = menu?.offsetWidth ?? 220;
-      const height = menu?.offsetHeight ?? 0;
-      const left = Math.min(
-        Math.max(12, rect.right - width),
-        window.innerWidth - width - 12
-      );
-      const top =
-        rect.bottom + 8 + height > window.innerHeight - 12
-          ? Math.max(12, rect.top - height - 8)
-          : rect.bottom + 8;
-      setPagePhotoMenuPos({ top, left });
-    };
-
-    place();
-    window.addEventListener("resize", place);
-    window.addEventListener("scroll", place, true);
-    return () => {
-      window.removeEventListener("resize", place);
-      window.removeEventListener("scroll", place, true);
-    };
-  }, [pagePhotoMenuKey]);
-
-  useEffect(() => {
-    if (!pagePhotoMenuKey) return;
-
-    const close = (event: Event) => {
-      const target = event.target as Node | null;
-      if (!target) return;
-      const root = document.querySelector(
-        `[data-page-photo-menu="${pagePhotoMenuKey}"]`
-      );
-      if (root?.contains(target)) return;
-      if (pagePhotoMenuRef.current?.contains(target)) return;
-      setPagePhotoMenuKey(null);
-    };
-
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setPagePhotoMenuKey(null);
-    };
-
-    document.addEventListener("mousedown", close);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", close);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [pagePhotoMenuKey]);
 
   useEffect(() => {
     if (isSlideshow) {
@@ -1549,6 +1582,9 @@ export function DesignStep() {
   const kindCards = cards.filter((card) => visualKindOf(card) === visualKind);
   const selected =
     kindCards.find((card) => card.id === selectedId) ?? kindCards[0];
+  const photoMenuCard = photoMenuId
+    ? cards.find((card) => card.id === photoMenuId)
+    : undefined;
   const canvasSelected =
     isMeme || isSlideshow || editorTab !== "format" || !selected
       ? selected
@@ -1619,27 +1655,26 @@ export function DesignStep() {
 
   const startCustomPlaque = () => {
     if (!selected || disabled || !selectedAsset?.imageUrl) return;
-    const reusable = plaques.find(
-      (item) =>
-        item.imageUrl === selectedAsset.imageUrl &&
-        pointsOfPlaque(item).length < 4
-    );
-    if (reusable) {
-      setSelectedPlaqueId(reusable.id);
-      setPlacingPlaque(true);
-      return;
-    }
     const next = {
       ...createDefaultPlaque(
         plaques.length + 1,
         { imageUrl: selectedAsset.imageUrl, fileName: selectedAsset.fileName },
         []
       ),
-      label: selectedAsset.label,
+      label: selectedAsset.label || `Плашка ${plaques.length + 1}`,
     };
     patchPlaques([...plaques, next]);
     setSelectedPlaqueId(next.id);
     setPlacingPlaque(true);
+  };
+
+  const removePlaque = (plaqueId: string) => {
+    if (!selected || disabled) return;
+    const next = plaques.filter((item) => item.id !== plaqueId);
+    patchPlaques(next);
+    if (selectedPlaqueId === plaqueId) {
+      setSelectedPlaqueId(next[0]?.id ?? null);
+    }
   };
 
   const plaqueFormat = () => {
@@ -1907,6 +1942,64 @@ export function DesignStep() {
     ? stageSize
     : undefined) : null;
 
+  useLayoutEffect(() => {
+    if (!showSafeFields) {
+      setSafeZoneNotice(false);
+      setSafeZoneNoticeHidden(false);
+      return;
+    }
+    const host = canvasHostRef.current;
+    if (!host) {
+      setSafeZoneNotice(false);
+      return;
+    }
+    const check = () => {
+      const bounds = host.getBoundingClientRect();
+      if (!bounds.width) return;
+      const padX = bounds.width * SAFE_FIELD_INSET;
+      const padY = bounds.height * SAFE_FIELD_INSET;
+      const minX = bounds.left + padX;
+      const maxX = bounds.right - padX;
+      const minY = bounds.top + padY;
+      const maxY = bounds.bottom - padY;
+      const slack = 1;
+      let overflow = false;
+      host.querySelectorAll("[data-text-layer-fill]").forEach((node) => {
+        if (overflow || !(node instanceof HTMLElement) || !node.textContent?.trim()) {
+          return;
+        }
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const rects = Array.from(range.getClientRects());
+        const layer = node.closest("button");
+        const extra = layer instanceof HTMLElement ? [layer.getBoundingClientRect()] : [];
+        const boxes = rects.length ? [...rects, ...extra] : extra;
+        for (const box of boxes) {
+          if (
+            box.left < minX - slack ||
+            box.right > maxX + slack ||
+            box.top < minY - slack ||
+            box.bottom > maxY + slack
+          ) {
+            overflow = true;
+            break;
+          }
+        }
+      });
+      setSafeZoneNotice(overflow);
+      if (!overflow) setSafeZoneNoticeHidden(false);
+    };
+    const frame = window.requestAnimationFrame(check);
+    const observer = new ResizeObserver(check);
+    observer.observe(host);
+    window.addEventListener("resize", check);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      observer.disconnect();
+      window.removeEventListener("resize", check);
+    };
+  }, [showSafeFields, design, displayWidth, selected?.id, historyTick, visualKind]);
+
   useEffect(() => {
     if (!selectedId || !stageSize.width) return;
     const card = useWizardStore.getState().cards.find((item) => item.id === selectedId);
@@ -2041,6 +2134,80 @@ export function DesignStep() {
       return copy;
     });
     setVisualToDelete(null);
+  };
+
+  useEffect(() => {
+    writeStoredPresets(PRESET_STORAGE.text, presets);
+  }, [presets]);
+  useEffect(() => {
+    writeStoredPresets(PRESET_STORAGE.plaque, plaquePresets);
+  }, [plaquePresets]);
+  useEffect(() => {
+    writeStoredPresets(PRESET_STORAGE.overlay, overlayPresets);
+  }, [overlayPresets]);
+
+  const openSavePreset = (kind: SavePresetKind) => {
+    const labels =
+      kind === "plaque"
+        ? plaquePresets.map((item) => item.label)
+        : kind === "overlay"
+          ? overlayPresets.map((item) => item.label)
+          : presets.map((item) => item.label);
+    const prefix =
+      kind === "plaque"
+        ? "Моя плашка"
+        : kind === "overlay"
+          ? "Моя подложка"
+          : "Мой текст";
+    setSavePreset({ kind, name: nextPresetName(prefix, labels) });
+  };
+
+  const confirmSavePreset = () => {
+    if (!savePreset) return;
+    const name = savePreset.name.trim();
+    if (!name) return;
+    const id = `custom-${savePreset.kind}-${Date.now()}`;
+    if (savePreset.kind === "text") {
+      if (!design) return;
+      const index = activeIndex ?? 0;
+      const currentLayer = design.layers[index] ?? design.layers[0];
+      if (!currentLayer) return;
+      setPresets((list) => [
+        ...list,
+        {
+          id,
+          label: name,
+          design: {
+            width: design.width,
+            height: design.height,
+            overlay: design.overlay,
+            globalLightAngle: design.globalLightAngle,
+            layers: [{ ...currentLayer, text: "Aa" }],
+          },
+        },
+      ]);
+      setActivePreset(id);
+      setPresetReveal((current) => ({ ...current, text: current.text + 1 }));
+    } else if (savePreset.kind === "plaque") {
+      if (!activePlaque) return;
+      setPlaquePresets((list) => [
+        ...list,
+        { id, label: name, look: lookOfPlaque(activePlaque) },
+      ]);
+      setActivePlaquePreset(id);
+      setPresetReveal((current) => ({ ...current, plaque: current.plaque + 1 }));
+    } else if (overlay) {
+      setOverlayPresets((list) => [
+        ...list,
+        { id, label: name, overlay: { ...overlay } },
+      ]);
+      setActiveOverlayPreset(id);
+      setPresetReveal((current) => ({
+        ...current,
+        overlay: current.overlay + 1,
+      }));
+    }
+    setSavePreset(null);
   };
 
   const confirmDeletePreset = () => {
@@ -2377,11 +2544,36 @@ export function DesignStep() {
     setCardImage(target.id, imageUrl);
   };
 
-  const openFreeEdit = (imageUrl: string, kinds: VisualKind[]) => {
-    if (disabled || isMeme || !imageUrl || kinds.length === 0) return;
-    setPhotoMenuId(null);
-    setPagePhotoMenuKey(null);
-    setFreeEdit({ imageUrl, kinds, index: 0 });
+  const allowLibraryPhotoDrop = (event: ReactDragEvent) => {
+    if (disabled || isMeme) return false;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+    return true;
+  };
+
+  const dropLibraryPhotoOnVisual = (cardId: string, event: ReactDragEvent) => {
+    event.preventDefault();
+    setPhotoDropId(null);
+    const url = libraryPhotoFromDrag(event);
+    if (!url || disabled || isMeme) return;
+    setSelectedId(cardId);
+    setActiveIndex(0);
+    setCardImage(cardId, url);
+  };
+
+  const dropLibraryPhotoAsNewVisual = (event: ReactDragEvent) => {
+    event.preventDefault();
+    setPhotoDropId(null);
+    const url = libraryPhotoFromDrag(event);
+    if (!url || disabled || isMeme || cards.length >= MAX_CARDS_COUNT) return;
+    const card = makeVisualCard({
+      imageUrl: url,
+      status: "ready",
+      design: createVisualDesign("", visualKind),
+    });
+    replaceCards([...cards, card]);
+    setSelectedId(card.id);
+    setActiveIndex(0);
   };
 
   const addPagePhotoToKinds = (
@@ -2408,6 +2600,24 @@ export function DesignStep() {
       setActiveIndex(0);
     }
     applyVisualKind(items[items.length - 1].kind);
+  };
+
+  const copyVisualToKind = (cardId: string, kind: VisualKind) => {
+    if (disabled || isMeme || cards.length >= MAX_CARDS_COUNT) return;
+    const source = cards.find((card) => card.id === cardId);
+    if (!source?.imageUrl) return;
+    setPhotoMenuId(null);
+    const card = makeVisualCard({
+      id: `card-visual-${Date.now()}-${kind}`,
+      imageUrl: source.imageUrl,
+      visualKind: kind,
+      status: "ready",
+      photoZoom: source.photoZoom,
+      photoOffsetX: source.photoOffsetX,
+      photoOffsetY: source.photoOffsetY,
+      design: createVisualDesign(source.shortText ?? "", kind),
+    });
+    replaceCards([...cards, card]);
   };
 
   const setCardImage = (cardId: string, imageUrl: string, base: Card[] = cards) => {
@@ -2836,36 +3046,45 @@ export function DesignStep() {
   );
   const presetsPanel = (
     <StylePresetsPanel
-      title={editorTab === "layers" ? "Стили текста" : "Пресеты"}
+      title="Стили текста"
       disabled={disabled}
       canApply={Boolean(selected && hasPhoto)}
+      canSave={Boolean(hasPhoto && layer)}
+      revealKey={presetReveal.text}
       presets={presets}
       activePreset={activePreset}
       onApply={requestPreset}
       onChangeColor={changePresetColor}
       onDelete={setPresetToDelete}
+      onSave={() => openSavePreset("text")}
     />
   );
   const plaquePresetsPanel = (
     <PlaquePresetsPanel
       disabled={disabled}
       canApply={Boolean(selected && hasPhoto)}
+      canSave={Boolean(hasPhoto && activePlaque)}
+      revealKey={presetReveal.plaque}
       presets={plaquePresets}
       activePreset={activePlaquePreset}
       onApply={requestPlaquePreset}
       onChangeColor={changePlaquePresetColor}
       onDelete={(preset) => setPresetToDelete({ ...preset, kind: "plaque" })}
+      onSave={() => openSavePreset("plaque")}
     />
   );
   const overlayPresetsPanel = (
     <OverlayPresetsPanel
       disabled={disabled}
       canApply={Boolean(selected && hasPhoto)}
+      canSave={Boolean(hasPhoto && overlay)}
+      revealKey={presetReveal.overlay}
       presets={overlayPresets}
       activePreset={activeOverlayPreset}
       onApply={requestOverlayPreset}
       onChangeColor={changeOverlayPresetColor}
       onDelete={(preset) => setPresetToDelete({ ...preset, kind: "overlay" })}
+      onSave={() => openSavePreset("overlay")}
     />
   );
   const generateSpec = formatSpec(visualKind);
@@ -2912,121 +3131,38 @@ export function DesignStep() {
         <div className={styles.sourcePhotos}>
           <p className={styles.sourcePhotosLabel}>Фотографии</p>
           <ul className={styles.sourcePhotoList} aria-label="Фотографии">
-            {pagePhotos.map((imageUrl, index) => {
-              const menuKey = String(index);
-              return (
+            {pagePhotos.map((imageUrl, index) => (
               <li
                 key={`${imageUrl}-${index}`}
                 className={styles.sourcePhotoItem}
-                data-page-photo-menu={menuKey}
+                draggable={!disabled}
+                onDragStart={(event) => {
+                  event.dataTransfer.setData(LIBRARY_PHOTO_TYPE, imageUrl);
+                  event.dataTransfer.setData("text/plain", imageUrl);
+                  event.dataTransfer.setData("text/uri-list", imageUrl);
+                  event.dataTransfer.effectAllowed = "copy";
+                }}
               >
                 <div className={styles.sourcePhoto} aria-label={`Фото ${index + 1} со страницы`}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={imageUrl} alt="" />
+                  <img src={imageUrl} alt="" draggable={false} />
                 </div>
                 <button
                   type="button"
-                  className={styles.sourcePhotoMore}
-                  data-page-photo-more=""
-                  aria-label={`Добавить фото ${index + 1} в формат`}
-                  aria-haspopup="menu"
-                  aria-expanded={pagePhotoMenuKey === menuKey}
+                  className={`${styles.sourcePhotoMore} ${styles.sourcePhotoDelete}`}
+                  aria-label={`Удалить фото ${index + 1}`}
                   disabled={disabled}
                   onClick={(event) => {
                     event.stopPropagation();
                     setPhotoMenuId(null);
-                    setPagePhotoMenuKey((current) =>
-                      current === menuKey ? null : menuKey
-                    );
+                    setPagePhotoToDelete(index);
                   }}
                 >
-                  <DotsThree size={18} weight="bold" />
+                  <Trash size={14} weight="bold" />
                 </button>
               </li>
-              );
-            })}
+            ))}
           </ul>
-          {pagePhotoMenuKey
-            ? createPortal(
-                <div
-                  ref={pagePhotoMenuRef}
-                  className={styles.photoMenu}
-                  role="menu"
-                  style={
-                    pagePhotoMenuPos
-                      ? { top: pagePhotoMenuPos.top, left: pagePhotoMenuPos.left }
-                      : { visibility: "hidden" }
-                  }
-                >
-                  <button
-                    type="button"
-                    className={styles.photoMenuItem}
-                    role="menuitem"
-                    onClick={() =>
-                      openFreeEdit(pagePhotos[Number(pagePhotoMenuKey)], ["post"])
-                    }
-                  >
-                    <InstagramLogo size={16} weight="fill" aria-hidden />
-                    В посты
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.photoMenuItem}
-                    role="menuitem"
-                    onClick={() =>
-                      openFreeEdit(pagePhotos[Number(pagePhotoMenuKey)], [
-                        "telegram",
-                      ])
-                    }
-                  >
-                    <TelegramLogo size={16} weight="fill" aria-hidden />
-                    В ТГ
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.photoMenuItem}
-                    role="menuitem"
-                    onClick={() =>
-                      openFreeEdit(pagePhotos[Number(pagePhotoMenuKey)], [
-                        "stories",
-                      ])
-                    }
-                  >
-                    <StoriesLogo />
-                    В сторис
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.photoMenuItem}
-                    role="menuitem"
-                    onClick={() =>
-                      openFreeEdit(pagePhotos[Number(pagePhotoMenuKey)], [
-                        "post",
-                        "telegram",
-                        "stories",
-                      ])
-                    }
-                  >
-                    <SquaresFour size={16} weight="fill" aria-hidden />
-                    Во все сразу
-                  </button>
-                  <button
-                    type="button"
-                    className={`${styles.photoMenuItem} ${styles.photoMenuItemDanger}`}
-                    role="menuitem"
-                    onClick={() => {
-                      const index = Number(pagePhotoMenuKey);
-                      setPagePhotoMenuKey(null);
-                      if (!Number.isNaN(index)) setPagePhotoToDelete(index);
-                    }}
-                  >
-                    <Trash size={16} weight="fill" aria-hidden />
-                    Удалить
-                  </button>
-                </div>,
-                document.body
-              )
-            : null}
         </div>
       )}
 
@@ -3059,6 +3195,7 @@ export function DesignStep() {
               ? Boolean(selected && design)
               : Boolean(canvasSelected?.imageUrl && design)) ? (
               <div className={styles.canvasWell}>
+              <div className={styles.canvasFrame}>
               <div
                 ref={canvasHostRef}
                 className={`${styles.canvasHost} ${
@@ -3130,21 +3267,23 @@ export function DesignStep() {
                     style={photoGradientStyle(overlay)}
                   />
                 )}
-                {activePlaque
-                  ? (() => {
-                      const plaque = activePlaque;
+                {plaques.map((plaque) => {
                       const clipPath = plaquePolygonClip(plaque);
                       if (!clipPath) return null;
                       const trimHole =
                         plaque.trimMode === "erase"
                           ? Math.max(8, plaque.eraserSize / 2)
                           : 0;
+                      const isActive = plaque.id === activePlaque?.id;
                       return (
                         <span
                           key={plaque.id}
-                          className={styles.plaqueShape}
+                          className={`${styles.plaqueShape} ${
+                            editorTab === "plaque" ? styles.plaqueShapeLive : ""
+                          } ${isActive ? styles.plaqueShapeOn : ""}`}
                           style={{
                             clipPath,
+                            zIndex: isActive ? 4 : 3,
                             background: plaque.imageUrl ? undefined : plaque.color,
                             opacity: plaque.opacity / 100,
                             filter: `blur(${plaque.blur}px) brightness(${plaque.brightness / 100}) hue-rotate(${plaque.tint}deg)`,
@@ -3152,6 +3291,11 @@ export function DesignStep() {
                               plaque.trimMode === "erase"
                                 ? `inset 0 0 ${trimHole}px rgba(255,255,255,${plaque.lighting / 200})`
                                 : undefined,
+                          }}
+                          onPointerDown={(event) => {
+                            if (disabled || editorTab !== "plaque") return;
+                            event.stopPropagation();
+                            setSelectedPlaqueId(plaque.id);
                           }}
                         >
                           {plaque.imageUrl ? (
@@ -3164,8 +3308,7 @@ export function DesignStep() {
                           ) : null}
                         </span>
                       );
-                    })()
-                  : null}
+                    })}
                 {activePlaque &&
                   editorTab === "plaque" &&
                   pointsOfPlaque(activePlaque).map((point, index) => {
@@ -3341,7 +3484,9 @@ export function DesignStep() {
                           </span>
                         </>
                       )}
-                      <span className={styles.layerFill}>{item.text}</span>
+                      <span className={styles.layerFill} data-text-layer-fill="">
+                        {item.text}
+                      </span>
                     </button>
                   );
                 })}
@@ -3350,6 +3495,30 @@ export function DesignStep() {
                     <span className={styles.fieldGuideFrame} />
                   </span>
                 ) : null}
+              </div>
+              {showSafeFields && safeZoneNotice && !safeZoneNoticeHidden ? (
+                <div className={styles.safeZoneNotice} role="status">
+                  <p className={styles.safeZoneNoticeText}>
+                    Текст вышел за рамку — публикация его обрежет.
+                  </p>
+                  <button
+                    type="button"
+                    className={styles.safeZoneNoticeClose}
+                    aria-label="Скрыть"
+                    onClick={() => setSafeZoneNoticeHidden(true)}
+                  >
+                    <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden>
+                      <path
+                        d="M3.2 3.2l9.6 9.6M12.8 3.2l-9.6 9.6"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.7"
+                        strokeLinecap="round"
+                      />
+                    </svg>
+                  </button>
+                </div>
+              ) : null}
               </div>
               </div>
             ) : (
@@ -3523,8 +3692,23 @@ export function DesignStep() {
               .map((card, index) => (
                 <li
                   key={card.id}
-                  className={styles.visualItem}
+                  className={`${styles.visualItem} ${
+                    photoDropId === card.id ? styles.visualItemDrop : ""
+                  }`}
                   data-photo-menu={card.id}
+                  onDragOver={(event) => {
+                    if (!allowLibraryPhotoDrop(event)) return;
+                    setPhotoDropId(card.id);
+                  }}
+                  onDragLeave={(event) => {
+                    if (event.currentTarget.contains(event.relatedTarget as Node)) {
+                      return;
+                    }
+                    setPhotoDropId((current) =>
+                      current === card.id ? null : current
+                    );
+                  }}
+                  onDrop={(event) => dropLibraryPhotoOnVisual(card.id, event)}
                 >
                   <button
                     type="button"
@@ -3568,7 +3752,6 @@ export function DesignStep() {
                       setSelectedId(card.id);
                       setActiveIndex(0);
                       applyVisualKind(visualKindOf(card));
-                      setPagePhotoMenuKey(null);
                       setPhotoMenuId((current) =>
                         current === card.id ? null : card.id
                       );
@@ -3578,7 +3761,23 @@ export function DesignStep() {
                   </button>
                 </li>
               ))}
-            <li className={styles.visualItem}>
+            <li
+              className={`${styles.visualItem} ${
+                photoDropId === "new" ? styles.visualItemDrop : ""
+              }`}
+              onDragOver={(event) => {
+                if (cards.length >= MAX_CARDS_COUNT) return;
+                if (!allowLibraryPhotoDrop(event)) return;
+                setPhotoDropId("new");
+              }}
+              onDragLeave={(event) => {
+                if (event.currentTarget.contains(event.relatedTarget as Node)) {
+                  return;
+                }
+                setPhotoDropId((current) => (current === "new" ? null : current));
+              }}
+              onDrop={dropLibraryPhotoAsNewVisual}
+            >
               <button
                 type="button"
                 className={styles.visualAdd}
@@ -3590,7 +3789,7 @@ export function DesignStep() {
                   <span className={styles.visualName}>Добавить визуал</span>
                 </span>
                 <span className={styles.visualAddContent}>
-                  <Plus size={40} weight="bold" aria-hidden />
+                  <Plus size={36} weight="regular" aria-hidden />
                   <span className={styles.visualAddLabel}>Добавить визуал</span>
                 </span>
               </button>
@@ -3614,7 +3813,7 @@ export function DesignStep() {
                     role="menuitem"
                     onClick={() => openReplaceLink(photoMenuId)}
                   >
-                    {cards.find((card) => card.id === photoMenuId)?.imageUrl
+                    {photoMenuCard?.imageUrl
                       ? "Заменить по ссылке"
                       : "Добавить ссылку"}
                   </button>
@@ -3634,6 +3833,25 @@ export function DesignStep() {
                   >
                     Загрузить с компьютера
                   </button>
+                  {otherVisualKinds(
+                    photoMenuCard ? visualKindOf(photoMenuCard) : visualKind
+                  ).map((kind) => {
+                    const canCopy =
+                      Boolean(photoMenuCard?.imageUrl) &&
+                      cards.length < MAX_CARDS_COUNT;
+                    return (
+                      <button
+                        key={kind.id}
+                        type="button"
+                        className={styles.photoMenuItem}
+                        role="menuitem"
+                        disabled={!canCopy}
+                        onClick={() => copyVisualToKind(photoMenuId, kind.id)}
+                      >
+                        {copyKindLabel(kind.id)}
+                      </button>
+                    );
+                  })}
                   <button
                     type="button"
                     className={`${styles.photoMenuItem} ${styles.photoMenuItemDanger}`}
@@ -3666,7 +3884,6 @@ export function DesignStep() {
               Вернуть фото
             </button>
           ) : null}
-          {presetsPanel}
           </EditorPane>
           )}
 
@@ -3929,7 +4146,11 @@ export function DesignStep() {
                 if (!layerShadow?.enabled) setShadowFoldOpen(true);
               }}
             >
-              <EyeIcon crossed={!layerShadow?.enabled} />
+              {layerShadow?.enabled ? (
+                <Eye size={20} weight="regular" aria-hidden />
+              ) : (
+                <EyeSlash size={20} weight="regular" aria-hidden />
+              )}
             </button>
             </div>
           {shadowFoldOpen && layer && layerShadow?.enabled ? (
@@ -4055,17 +4276,6 @@ export function DesignStep() {
                   variant="ghost"
                   size="small"
                   className={styles.plaqueHeadAction}
-                  disabled={disabled || !selected || busy}
-                  onClick={openPlaqueGenerate}
-                >
-                  <Sparkle size={16} weight="fill" aria-hidden />
-                  {busy ? "Генерируем…" : "Сгенерировать"}
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="small"
-                  className={styles.plaqueHeadAction}
                   disabled={disabled || !selected}
                   onClick={() => openPlaqueFile()}
                 >
@@ -4126,16 +4336,62 @@ export function DesignStep() {
                   </div>
                 ) : null}
               </div>
+            <div className={styles.plaqueAddRow}>
             <Button
               type="button"
               variant="secondary"
               size="small"
+              className={styles.plaqueAddBtn}
               disabled={disabled || !selected || !selectedAsset?.imageUrl}
               onClick={startCustomPlaque}
             >
-              <Plus size={16} weight="bold" aria-hidden />
               Добавить плашку
             </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="small"
+              className={`${styles.plaqueHeadAction} ${styles.plaqueGenerateBtn}`}
+              disabled={disabled || !selected || busy}
+              onClick={openPlaqueGenerate}
+            >
+              {busy ? "Генерируем…" : "Сгенерировать"}
+            </Button>
+            </div>
+            {plaques.length ? (
+              <ul className={styles.layerList} aria-label="Плашки на кадре">
+                {plaques.map((item, index) => (
+                  <li
+                    key={item.id}
+                    className={`${styles.layerRow} ${styles.layerRowActions} ${
+                      item.id === activePlaque?.id ? styles.layerRowActive : ""
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      className={styles.layerPick}
+                      aria-pressed={item.id === activePlaque?.id}
+                      disabled={disabled}
+                      onClick={() => setSelectedPlaqueId(item.id)}
+                    >
+                      <span className={styles.layerPickIndex}>#{index + 1}</span>
+                      <span className={styles.layerPickText}>
+                        {item.label || `Плашка ${index + 1}`}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`${styles.iconBtn} ${styles.iconBtnDanger}`}
+                      aria-label={`Удалить плашку ${index + 1}`}
+                      disabled={disabled}
+                      onClick={() => removePlaque(item.id)}
+                    >
+                      <TrashIcon />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
             <div className={styles.plaqueEditor}>
                 <Range
                   label="Жёсткость"
@@ -4246,7 +4502,7 @@ export function DesignStep() {
               })}
             </div>
             {overlay?.enabled && (
-              <>
+              <div className={styles.overlayParams}>
                 <Range
                   label="Интенсивность"
                   min={0}
@@ -4345,7 +4601,7 @@ export function DesignStep() {
                 />
                 </div>
               </div>
-              </>
+              </div>
             )}
           </div>
           ) : (
@@ -4496,6 +4752,43 @@ export function DesignStep() {
       </Modal>
 
       <Modal
+        title="Сохранить пресет?"
+        open={Boolean(savePreset)}
+        onClose={() => setSavePreset(null)}
+        closeButton
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setSavePreset(null)}>
+              Отмена
+            </Button>
+            <Button
+              disabled={!savePreset?.name.trim()}
+              onClick={confirmSavePreset}
+            >
+              Сохранить
+            </Button>
+          </>
+        }
+      >
+        <p>
+          {savePreset?.kind === "plaque"
+            ? "В пресеты уйдёт текущая настройка выбранной плашки."
+            : savePreset?.kind === "overlay"
+              ? "В пресеты уйдёт текущая настройка подложки."
+              : "В пресеты уйдёт текущая настройка выбранного текста."}
+        </p>
+        <Input
+          label="Название"
+          value={savePreset?.name ?? ""}
+          onChange={(event) =>
+            setSavePreset((current) =>
+              current ? { ...current, name: event.target.value } : current
+            )
+          }
+        />
+      </Modal>
+
+      <Modal
         title="Удалить пресет?"
         open={Boolean(presetToDelete)}
         onClose={() => setPresetToDelete(null)}
@@ -4554,7 +4847,7 @@ export function DesignStep() {
           stepCaption={
             generateEdit.queue.length > 1
               ? `Сообщение ${generateEdit.index + 1} из ${generateEdit.queue.length}`
-              : generateSpec.label
+              : undefined
           }
           generation={{
             prompt: generateEdit.prompt,

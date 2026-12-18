@@ -50,6 +50,11 @@
 .sourcePhotoItem {
   position: relative;
   overflow: visible;
+  cursor: grab;
+}
+
+.sourcePhotoItem:active {
+  cursor: grabbing;
 }
 
 .sourcePhoto {
@@ -90,6 +95,15 @@
 .sourcePhotoMore:disabled {
   opacity: 0.5;
   cursor: default;
+}
+
+.sourcePhotoDelete {
+  color: #8a3a48;
+}
+
+.sourcePhotoDelete:hover:not(:disabled) {
+  background: #f8ecee;
+  color: #7a2434;
 }
 
 .sourcePhoto img {
@@ -596,6 +610,13 @@
   white-space: nowrap;
 }
 
+.overlayParams {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
 .iconToggle {
   font-size: 0;
 }
@@ -667,6 +688,33 @@
   color: var(--accent);
 }
 
+.plaqueAddRow {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 15px;
+}
+
+.plaqueAddBtn {
+  min-width: 168px;
+  padding-inline: 18px;
+}
+
+.plaqueAddRow .plaqueGenerateBtn {
+  min-width: 0;
+  padding: 4px 8px;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text);
+}
+
+.plaqueAddRow .plaqueGenerateBtn:hover:not(:disabled) {
+  background: transparent;
+  color: var(--accent);
+}
+
 .plaqueEmpty {
   display: flex;
   flex-direction: column;
@@ -733,6 +781,12 @@
 .iconBtn svg {
   width: 18px;
   height: 18px;
+}
+
+.iconBtn.shadowFoldEye svg,
+.iconBtn.presetFoldSave svg {
+  width: 20px;
+  height: 20px;
 }
 
 .iconBtn:hover:not(:disabled) {
@@ -923,6 +977,12 @@
   overflow: visible;
 }
 
+.visualItemDrop .visualTile,
+.visualItemDrop .visualAdd {
+  border-color: var(--accent);
+  background: var(--accent-muted);
+}
+
 .visualTile,
 .visualAdd {
   display: flex;
@@ -952,7 +1012,7 @@
   justify-content: center;
   width: 100%;
   aspect-ratio: 1;
-  border-radius: 10px;
+  border-radius: 0;
   overflow: hidden;
   background: #e8e8ea;
   container-type: size;
@@ -1008,8 +1068,8 @@
 .visualAddLabel {
   max-width: calc(100% - 20px);
   font-family: var(--font-heading);
-  font-size: 16px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
   letter-spacing: -0.02em;
   line-height: 1.25;
   text-align: center;
@@ -1165,6 +1225,7 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
+  margin-top: 12px;
 }
 
 .plaquePick {
@@ -1286,6 +1347,15 @@
   inset: 0;
   z-index: 3;
   pointer-events: none;
+}
+
+.plaqueShapeLive {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.plaqueShapeOn {
+  outline: none;
 }
 
 .plaqueHandle {
@@ -1504,6 +1574,86 @@
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.28);
 }
 
+.safeZoneNotice {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 8px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: auto;
+  max-width: calc(100% - 16px);
+  min-width: 0;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 8px 8px 8px 12px;
+  border-radius: var(--radius);
+  background: #fff8dc;
+  box-shadow: var(--shadow-sm);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.safeZoneNoticeText {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.safeZoneNoticeClose {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.safeZoneNoticeClose:hover {
+  background: rgba(0, 0, 0, 0.06);
+  color: var(--text);
+}
+
+@container (max-height: 280px) {
+  .safeZoneNotice {
+    top: 6px;
+    left: 6px;
+    right: 6px;
+    font-size: 12px;
+    padding: 6px 6px 6px 10px;
+    line-height: 1.35;
+  }
+}
+
+@media (max-width: 900px) {
+  .safeZoneNotice {
+    left: 6px;
+    right: 6px;
+    top: 6px;
+    max-width: calc(100% - 12px);
+    font-size: 12px;
+    padding: 8px 8px 8px 10px;
+  }
+}
+
+@media (max-width: 480px) {
+  .safeZoneNotice {
+    font-size: 12px;
+    line-height: 1.4;
+    padding: 8px 8px 8px 10px;
+  }
+}
+
 .canvasBarIcon {
   display: inline-flex;
   align-items: center;
@@ -1548,19 +1698,28 @@
   min-width: var(--canvas-bar-min, 272px);
   min-height: var(--canvas-bar-min, 272px);
   aspect-ratio: 1;
-  border-radius: var(--radius);
-  overflow: hidden;
+  border-radius: 0;
+  overflow: visible;
   box-shadow: var(--shadow-sm);
   background: #e8e8ea;
   container-type: size;
 }
 
-.canvasHost {
+.canvasFrame {
   position: relative;
+  z-index: 2;
   flex: 0 0 auto;
   width: min(100cqw, calc(100cqh * var(--frame-aspect, 1)));
   height: min(100cqh, calc(100cqw / var(--frame-aspect, 1)));
+  overflow: visible;
+}
+
+.canvasHost {
+  position: relative;
+  width: 100%;
+  height: 100%;
   overflow: hidden;
+  border-radius: 0;
   background: #dedee1;
   cursor: default;
 }
@@ -1836,8 +1995,13 @@
   border-top: 1px solid rgba(0, 0, 0, 0.1);
 }
 
-.photoMenuItem:hover {
+.photoMenuItem:hover:not(:disabled) {
   background: var(--bg-muted);
+}
+
+.photoMenuItem:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .photoMenuItemDanger {
