@@ -24,6 +24,52 @@
   gap: 6px;
 }
 
+.voiceSection {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.voiceHead {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.blockTitle {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.voiceAction {
+  flex-shrink: 0;
+  min-height: 40px;
+  height: 40px;
+  box-sizing: border-box;
+}
+
+.voiceCard,
+.montageCard {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.montageCard {
+  gap: 22px;
+}
+
+.voiceCardLabel {
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
 .label {
   color: var(--text-muted);
   font-size: 14px;
@@ -95,13 +141,21 @@
 
 .row {
   display: flex;
-  align-items: center;
+  align-items: stretch;
   gap: 8px;
 }
 
 .row > *:first-child {
   flex: 1;
   min-width: 0;
+}
+
+.row .ghost {
+  align-self: stretch;
+  height: auto;
+  min-height: 0;
+  box-sizing: border-box;
+  padding: 0 16px;
 }
 
 .hint {
@@ -149,13 +203,6 @@
   border-radius: 50%;
   background: var(--accent);
   box-shadow: var(--shadow-sm);
-}
-
-.timing {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin-top: 40px;
 }
 
 .player {

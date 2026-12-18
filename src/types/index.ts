@@ -375,6 +375,7 @@ export interface ContentUnit {
   memeAssets?: MemeAsset[];
   memeMusic?: MemeMusicTrack | null;
   stageVersions?: Partial<Record<WorkflowStage, StageVersionRecord>>;
+  mediaEditor?: import("@/lib/media-editor/types").MediaEditorDocument | null;
 }
 
 export type StageVersionView = "current" | "previous";

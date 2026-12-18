@@ -221,19 +221,42 @@ export function StepText({ hideSource = false }: StepTextProps) {
       )}
 
       {(hideSource || extractedText || isPostGenerated) && (
-        <div className={styles.section}>
-          <div className={styles.textEditorHeader}>
-            <span className={styles.sectionTitle}>Текст поста</span>
+        <div className={`${styles.section} ${styles.postTextSection}`}>
+          <div className={styles.postHead}>
+            <h3 className={styles.sectionTitle}>Текст поста</h3>
+            {!regenerateOpen &&
+              (!isPostGenerated ? (
+                <Button
+                  onClick={() => handleGeneratePost()}
+                  disabled={stepDisabled || isGeneratingPost}
+                >
+                  {isGeneratingPost ? "Генерация..." : "Сгенерировать текст поста"}
+                </Button>
+              ) : (
+                <Button
+                  variant="secondary"
+                  onClick={handleOpenRegenerate}
+                  disabled={stepDisabled || isGeneratingPost}
+                >
+                  Перегенерировать
+                </Button>
+              ))}
+          </div>
+          <div className={styles.postField}>
+            <Textarea
+              value={postText}
+              onChange={(e) => setField("postText", e.target.value)}
+              rows={isTextFormat ? 8 : 5}
+              placeholder="Текст поста появится после генерации — можно отредактировать вручную"
+              className={styles.postTextarea}
+              fieldClassName={styles.postFieldInner}
+            />
             {isPostGenerated && (
-              <span className={styles.charCounter}>{countChars(postText)} симв.</span>
+              <span className={styles.charInField}>
+                {countChars(postText)} симв.
+              </span>
             )}
           </div>
-          <Textarea
-            value={postText}
-            onChange={(e) => setField("postText", e.target.value)}
-            rows={isTextFormat ? 8 : 5}
-            placeholder="Текст поста появится после генерации — можно отредактировать вручную"
-          />
 
           {isGeneratingPost && (
             <div className={`${styles.loading} ${styles.loadingPulse}`}>
@@ -241,44 +264,27 @@ export function StepText({ hideSource = false }: StepTextProps) {
             </div>
           )}
 
-          <div className={`${styles.actions} ${styles.textEditorActions}`}>
-            {!isPostGenerated ? (
-              <Button
-                onClick={() => handleGeneratePost()}
-                disabled={stepDisabled || isGeneratingPost}
-              >
-                {isGeneratingPost ? "Генерация..." : "Сгенерировать текст поста"}
-              </Button>
-            ) : regenerateOpen ? (
-              <div className={styles.regenerateInline}>
-                <div className={styles.regenerateInputWrap}>
-                  <Input
-                    value={regeneratePrompt}
-                    onChange={(e) => setRegeneratePrompt(e.target.value)}
-                    placeholder="Уточнение для перегенерации: короче, другой тон, добавить CTA..."
-                    autoFocus
-                  />
-                </div>
-                <Button
-                  onClick={handleConfirmRegenerate}
-                  disabled={stepDisabled || isGeneratingPost}
-                >
-                  {isGeneratingPost ? "Генерация..." : "Перегенерировать"}
-                </Button>
-                <Button variant="ghost" onClick={handleCancelRegenerate} disabled={stepDisabled}>
-                  Отмена
-                </Button>
+          {regenerateOpen && (
+            <div className={styles.regenerateInline}>
+              <div className={styles.regenerateInputWrap}>
+                <Input
+                  value={regeneratePrompt}
+                  onChange={(e) => setRegeneratePrompt(e.target.value)}
+                  placeholder="Уточнение для перегенерации: короче, другой тон, добавить CTA..."
+                  autoFocus
+                />
               </div>
-            ) : (
               <Button
-                variant="secondary"
-                onClick={handleOpenRegenerate}
+                onClick={handleConfirmRegenerate}
                 disabled={stepDisabled || isGeneratingPost}
               >
-                Перегенерировать
+                {isGeneratingPost ? "Генерация..." : "Перегенерировать"}
               </Button>
-            )}
-          </div>
+              <Button variant="ghost" onClick={handleCancelRegenerate} disabled={stepDisabled}>
+                Отмена
+              </Button>
+            </div>
+          )}
         </div>
       )}
 

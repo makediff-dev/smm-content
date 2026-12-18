@@ -124,10 +124,6 @@ export function TransitionField({ id, value, disabled, onChange }: TransitionFie
           <div className={`${styles.frame} ${styles.b}`}>2</div>
         </div>
       </div>
-      <p className={styles.hint}>
-        Пример условный. Переход не удлиняет ролик: он накладывается на стык, а
-        общий тайминг слайдов остаётся тем же, что и у озвучки.
-      </p>
     </div>
   );
 }

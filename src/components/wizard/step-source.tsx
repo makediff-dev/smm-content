@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { FileText, LinkSimple, Trash, UploadSimple, X } from "@phosphor-icons/react";
+import { FileText, LinkSimple, Trash, UploadSimple } from "@phosphor-icons/react";
 import { useSettingsStore } from "@/stores/settings-store";
 import { useWizardStore } from "@/stores/content-wizard-store";
 import { useProjectsStore } from "@/stores/projects-store";
@@ -121,22 +121,13 @@ export function StepSource() {
     });
   };
 
-  const removeLink = (index: number) => {
-    const removed = sourceLinks[index]?.trim();
-    const extracts = { ...sourceExtracts };
-    if (removed) delete extracts[removed];
-    persistSource({
-      sourceLinks: sourceLinks.filter((_, position) => position !== index),
-      sourceExtracts: extracts,
-    });
-  };
+  const imagesFromExtracts = (extracts: Record<string, SourceExtract>) =>
+    Object.values(extracts).flatMap((item) => item.images ?? []);
 
   const readLink = async (raw: string) => {
     const url = raw.trim();
     if (!url || stepDisabled || isExtracting) return;
-    if (sourceExtracts[url]?.status === "done" || sourceExtracts[url]?.status === "loading") {
-      return;
-    }
+    if (sourceExtracts[url]?.status === "loading") return;
 
     const extracts = { ...sourceExtracts, [url]: { status: "loading" as const } };
     persistSource({ sourceExtracts: extracts });
@@ -147,35 +138,51 @@ export function StepSource() {
     const mock = getMockExtractionData(format);
     const images = extractedPagePhotoUrls(
       mock.images,
-      contentId || url,
+      `${contentId || "source"}-${url}`,
       format
     );
     const kind = detectLinkKind(url);
-    persistSource({
-      sourceExtracts: {
-        ...extracts,
-        [url]: {
-          status: "done",
-          kind,
-          title: mock.title,
-          text: mock.text,
-          images,
-        },
+    const nextExtracts = {
+      ...extracts,
+      [url]: {
+        status: "done" as const,
+        kind,
+        title: mock.title,
+        text: mock.text,
+        images,
       },
-    });
+    };
+    const allImages = imagesFromExtracts(nextExtracts);
+    persistSource({ sourceExtracts: nextExtracts });
     setField("extractedTitle", mock.title);
     setField("extractedText", mock.text);
-    setField("extractedImages", images);
+    setField("extractedImages", allImages);
     setField("isExtracted", true);
     setField("isExtracting", false);
     persist({
       extractedTitle: mock.title,
       extractedText: mock.text,
-      extractedImages: images,
+      extractedImages: allImages,
     });
     if (contentId && currentUser) {
       addActionLog(contentId, "Извлечение данных из ссылки", currentUser.name);
     }
+  };
+
+  const removeExtractPhoto = (url: string, photoIndex: number) => {
+    const extract = sourceExtracts[url];
+    if (!extract?.images) return;
+    const nextExtracts = {
+      ...sourceExtracts,
+      [url]: {
+        ...extract,
+        images: extract.images.filter((_, index) => index !== photoIndex),
+      },
+    };
+    const allImages = imagesFromExtracts(nextExtracts);
+    persistSource({ sourceExtracts: nextExtracts });
+    setField("extractedImages", allImages);
+    persist({ extractedImages: allImages });
   };
 
   const handleFiles = (list: FileList | null) => {
@@ -283,6 +290,8 @@ export function StepSource() {
             </span>
             {sourceLinks.map((link, index) => {
               const extract = sourceExtracts[link.trim()];
+              const hasUrl = /^https?:\/\//i.test(link.trim());
+              const photos = extract?.images ?? [];
               return (
                 <div key={index} className={styles.sourceLinkBlock}>
                   <div className={styles.sourceRow}>
@@ -296,36 +305,49 @@ export function StepSource() {
                       }
                       disabled={stepDisabled}
                       onChange={(event) => setLink(index, event.target.value)}
-                      onBlur={() => {
-                        if (!isMeme) readLink(link);
-                      }}
-                      onPaste={(event) => {
-                        if (isMeme) return;
-                        const pasted = event.clipboardData.getData("text");
-                        if (pasted.trim()) readLink(pasted);
-                      }}
                     />
-                    {sourceLinks.length > 1 && (
-                      <button
+                    {!isMeme ? (
+                      <Button
                         type="button"
-                        className={styles.sourceIconButton}
-                        onClick={() => removeLink(index)}
-                        disabled={stepDisabled}
-                        aria-label="Удалить ссылку"
+                        variant="secondary"
+                        className={styles.sourceExtractBtn}
+                        disabled={stepDisabled || isExtracting || !hasUrl}
+                        onClick={() => void readLink(link)}
                       >
-                        <X size={18} />
-                      </button>
-                    )}
+                        {extract?.status === "loading"
+                          ? "Извлечение…"
+                          : "Извлечь фотографии"}
+                      </Button>
+                    ) : null}
                   </div>
                   {extract?.status === "loading" && (
                     <p className={styles.sourceHint}>{loadingHint(link)}</p>
                   )}
-                  {extract?.status === "done" && (
+                  {extract?.status === "done" && photos.length === 0 ? (
                     <p className={styles.sourceHint}>{doneHint(extract)}</p>
-                  )}
+                  ) : null}
                   {extract?.status === "error" && (
                     <p className={styles.sourceHint}>{extract.error}</p>
                   )}
+                  {photos.length > 0 ? (
+                    <ul className={styles.sourceExtractPhotos} aria-label="Фото со страницы">
+                      {photos.map((imageUrl, photoIndex) => (
+                        <li key={`${imageUrl}-${photoIndex}`} className={styles.sourceExtractPhoto}>
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={imageUrl} alt="" />
+                          <button
+                            type="button"
+                            className={styles.sourceExtractDelete}
+                            aria-label={`Удалить фото ${photoIndex + 1}`}
+                            disabled={stepDisabled}
+                            onClick={() => removeExtractPhoto(link.trim(), photoIndex)}
+                          >
+                            <Trash size={14} weight="bold" />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
                 </div>
               );
             })}

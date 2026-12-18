@@ -6,6 +6,8 @@ import { StepText } from "@/components/wizard/step-text";
 import { DesignStep } from "@/components/wizard/design-step";
 import { EditorCards } from "@/components/wizard/editor-cards";
 import { VideoStep } from "@/components/wizard/video-step";
+import { MediaEditor } from "@/components/media-editor/media-editor";
+import { useProjectsStore } from "@/stores/projects-store";
 import { StepResult } from "@/components/wizard/step-result";
 import { WizardStepProvider } from "@/components/wizard/wizard-step-context";
 import { formatUsesCards, type ContentFormat, type WorkflowStage } from "@/types";
@@ -29,6 +31,8 @@ export function RoleLegacyTools({
   canOperate,
   canChangeFormat,
 }: RoleLegacyToolsProps) {
+  const content = useProjectsStore((s) => s.getContentUnit(contentId));
+  const updateContentUnit = useProjectsStore((s) => s.updateContentUnit);
   const readOnly = !canOperate;
   const showCards =
     formatUsesCards(format) || format === "text" || format === "video_meme";
@@ -44,11 +48,31 @@ export function RoleLegacyTools({
 
         {stage === "designer" && showCards && <DesignStep />}
 
-        {stage === "video_editor" && canOperate && <VideoStep />}
-        {stage === "video_editor" && !canOperate && (
-          <p className={wizardStyles.sectionHint}>
-            Озвучка и сборка ролика откроются, когда задачу примет дизайнер.
-          </p>
+        {stage === "video_editor" && content && (
+          <>
+            {canOperate && <VideoStep key={contentId} />}
+            <section aria-labelledby="montage-heading">
+              <h3 id="montage-heading" className={wizardStyles.sectionTitle}>Монтаж</h3>
+              <MediaEditor
+                key={contentId}
+                contentId={contentId}
+                saved={content.mediaEditor}
+                canEdit={canOperate}
+                seedImageUrls={[
+                  ...content.extractedImages,
+                  ...content.cards
+                    .map((card) => card.imageUrl)
+                    .filter((url): url is string => Boolean(url)),
+                ]}
+                onSave={(document) =>
+                  updateContentUnit(contentId, { mediaEditor: document })
+                }
+              />
+            </section>
+          </>
+        )}
+        {stage === "video_editor" && !content && (
+          <p className={wizardStyles.sectionHint}>Нет задачи для монтажа.</p>
         )}
 
         {stage === "project_manager" && (

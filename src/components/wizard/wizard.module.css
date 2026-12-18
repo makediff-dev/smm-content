@@ -80,12 +80,12 @@
 .sourceLinkBlock {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 8px;
 }
 
 .sourceRow {
   display: flex;
-  align-items: center;
+  align-items: stretch;
   gap: 8px;
 }
 
@@ -645,6 +645,48 @@
   color: var(--text-light);
 }
 
+.postTextSection {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 32px;
+}
+
+.postTextSection .sectionTitle {
+  margin-bottom: 0;
+}
+
+.postHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.postField {
+  position: relative;
+  min-width: 0;
+}
+
+.postFieldInner {
+  width: 100%;
+}
+
+.postTextarea {
+  padding-bottom: 28px;
+  box-sizing: border-box;
+}
+
+.charInField {
+  position: absolute;
+  right: 14px;
+  bottom: 10px;
+  color: var(--text-light);
+  font-size: 12px;
+  pointer-events: none;
+}
+
 .textEditorActions {
   margin-top: 24px;
 }
@@ -1050,6 +1092,70 @@
 .sourceAddLink:disabled {
   opacity: 0.4;
   cursor: not-allowed;
+}
+
+.sourceRow .sourceExtractBtn {
+  flex-shrink: 0;
+  align-self: stretch;
+  height: auto;
+  min-height: 0;
+  box-sizing: border-box;
+  background: var(--btn-muted);
+  color: var(--text);
+}
+
+.sourceExtractPhotos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sourceExtractPhoto {
+  position: relative;
+  width: 104px;
+  height: 104px;
+  overflow: hidden;
+  border-radius: 16px;
+  background: var(--bg-muted);
+}
+
+.sourceExtractPhoto img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.sourceExtractDelete {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: var(--bg-white);
+  color: #8a3a48;
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+}
+
+.sourceExtractDelete:hover:not(:disabled) {
+  background: #f8ecee;
+  color: #7a2434;
+}
+
+.sourceExtractDelete:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .sourceIconButton {

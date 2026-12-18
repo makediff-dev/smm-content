@@ -102,23 +102,34 @@ export function EditorStage({
         {showTitles && (
           <div className={styles.titleList}>
             <p className={styles.kicker}>Текст на слайдах</p>
-            {titleCards.map((card, index) =>
-              canEdit ? (
-                <Input
-                  key={card.id}
-                  label={`Слайд ${index + 1}`}
-                  value={card.shortText}
-                  onChange={(event) =>
-                    updateCardText(card.id, event.target.value)
-                  }
-                />
-              ) : (
-                <p key={card.id} className={styles.titleItem}>
-                  <span className={styles.titleIndex}>{index + 1}.</span>
-                  {card.shortText}
-                </p>
-              )
-            )}
+            {titleCards.map((card, index) => {
+              const photo = card.imageUrl || content.extractedImages[index];
+              return (
+                <div key={card.id} className={styles.slideBlock}>
+                  {canEdit ? (
+                    <Input
+                      className={styles.slideInput}
+                      label={`Слайд ${index + 1}`}
+                      value={card.shortText}
+                      onChange={(event) =>
+                        updateCardText(card.id, event.target.value)
+                      }
+                    />
+                  ) : (
+                    <p className={styles.titleItem}>
+                      <span className={styles.titleIndex}>{index + 1}.</span>
+                      {card.shortText}
+                    </p>
+                  )}
+                  {photo ? (
+                    <div className={styles.reviewSlidePhoto}>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={photo} alt="" />
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
           </div>
         )}
 
